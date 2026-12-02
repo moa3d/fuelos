@@ -7,6 +7,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { officeAccess, ROLE_LABEL, type Membership, type OfficeAccess } from "@/lib/office";
 import { supabase } from "@/lib/supabase";
+import type { SectionKey } from "@fuelos/core";
+import { featureGate, sectionForPath, type FeatureState } from "@/lib/features-rules";
+import { loadMyFeatures } from "@/lib/features-data";
+import { LockedSection } from "@/components/LockedSection";
 import { OfficeContext } from "./office-context";
 
 const STATION_KEY = "fuelos-office-station";
@@ -36,6 +40,8 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
   const pathname = usePathname();
   const [state, setState] = useState<State>({ status: "loading" });
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [featuresState, setFeaturesState] = useState<FeatureState>(null);
+  const [featuresTick, setFeaturesTick] = useState(0);
 
   // turns the result of officeAccess() into the page state (runs in a promise callback, not in the effect body)
   const apply = useCallback(async (access: OfficeAccess) => {
@@ -60,8 +66,30 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
     return () => data.subscription.unsubscribe();
   }, [apply, router]);
 
-  // the sidebar badge: requests waiting for a decision (refreshed when the page changes or the tab gets focus)
+  // Load feature switches whenever the station changes or on window focus.
+  // State is keyed by stationId — featureGate() returns "loading" when the stationId in state does not
+  // match the current station, so old state is never shown for a new station without an explicit null-clear.
   const readyStation = state.status === "ready" ? state.stationId : undefined;
+  useEffect(() => {
+    if (!readyStation) return;
+    let alive = true;
+
+    function fetch() {
+      loadMyFeatures(readyStation!).then(
+        (features) => { if (alive) setFeaturesState({ stationId: readyStation!, status: "ready", features }); },
+        () => { if (alive) setFeaturesState({ stationId: readyStation!, status: "error" }); },
+      );
+    }
+
+    fetch();
+    window.addEventListener("focus", fetch);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", fetch);
+    };
+  }, [readyStation, featuresTick]);
+
+  // the sidebar badge: requests waiting for a decision (refreshed when the page changes or the tab gets focus)
   useEffect(() => {
     if (!readyStation) return;
     const count = () => supabase().from("approval_requests").select("id", { count: "exact", head: true })
@@ -75,6 +103,10 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
   function retry() {
     setState({ status: "loading" });
     officeAccess().then(apply, () => setState({ status: "error" }));
+  }
+
+  function retryFeatures() {
+    setFeaturesTick((t) => t + 1);
   }
 
   if (state.status === "loading") {
@@ -96,6 +128,10 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
   }
 
   const current = state.memberships.find((m) => m.stationId === state.stationId)!;
+
+  // Compute the content area gate for the current route.
+  const contentGate = featureGate(featuresState, state.stationId, sectionForPath(pathname));
+
   const value = {
     userId: state.userId,
     memberships: state.memberships,
@@ -108,6 +144,12 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
       await supabase().auth.signOut({ scope: "local" });
       router.replace("/login");
     },
+    hasSection: (key: SectionKey): boolean => {
+      if (featuresState === null || featuresState.status !== "ready") return false;
+      if (featuresState.stationId !== state.stationId) return false;
+      return featuresState.features.has(key);
+    },
+    featuresGate: (section: SectionKey | SectionKey[] | null) => featureGate(featuresState, state.stationId, section),
   };
 
   return (
@@ -137,6 +179,8 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
             <ul className="flex flex-col gap-1">
               {NAV.map((item) => {
                 const active = pathname.startsWith(item.href);
+                const itemGate = featureGate(featuresState, state.stationId, sectionForPath(item.href));
+                const isLocked = itemGate === "locked";
                 return (
                   <li key={item.href}>
                     {item.ready ? (
@@ -144,7 +188,14 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
                         className={cx("flex h-10 items-center rounded-md px-3 text-body-strong-14",
                           active ? "bg-brand-dark-700 text-text-on-dark" : "text-text-on-dark-muted hover:bg-brand-dark-800")}>
                         <span className="flex-1">{item.label}</span>
-                        {item.href === "/approvals" && pendingApprovals > 0 && (
+                        {isLocked && (
+                          <span aria-label="غير مفعّل" className="ms-1 opacity-60">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                          </span>
+                        )}
+                        {!isLocked && item.href === "/approvals" && pendingApprovals > 0 && (
                           <span className="flex size-6 items-center justify-center rounded-full bg-status-warning text-label-11 text-brand-dark"
                             aria-label={`${pendingApprovals} طلبات بانتظار القرار`}>{pendingApprovals}</span>
                         )}
@@ -168,7 +219,19 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
             </button>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 p-8">{children}</main>
+        <main className="min-w-0 flex-1 p-8">
+          {contentGate === "locked" ? (
+            <LockedSection />
+          ) : contentGate === "loading" ? (
+            <span className="block h-10 w-72 animate-pulse rounded-md bg-surface-muted" aria-busy />
+          ) : contentGate === "error" ? (
+            <AlertBanner tone="danger" title="تعذّر التحقق من أقسام محطتك"
+              action={<Button variant="secondary" onClick={retryFeatures}>إعادة المحاولة</Button>}
+            />
+          ) : (
+            children
+          )}
+        </main>
       </div>
     </OfficeContext.Provider>
   );
