@@ -1,6 +1,7 @@
 // FUELOS_* error code → Arabic message. The user never sees the raw code.
 // Source of truth for the wording: .claude/skills/fuelos-offline-sync (keep both in sync).
 import { formatTime } from "./format.ts";
+import { FEATURE_DISABLED_MESSAGE } from "./sections.ts";
 
 export type ErrorDetail = Record<string, unknown> | undefined;
 
@@ -53,6 +54,11 @@ const messages: Record<string, (d: ErrorDetail) => string> = {
   FUELOS_NOT_FOUND: () => "لم نجد هذا العنصر — ربما تغيّر، حدّث الصفحة وحاول مرة أخرى",
   FUELOS_PENDING_APPROVALS: () => "هناك عمليات آجل بانتظار قرارك في هذه المناوبة",
   FUELOS_PERIOD_CLOSED: () => "الفترة المحاسبية مغلقة — سجّل التسوية في الفترة الحالية",
+
+  // feature switches
+  FUELOS_FEATURE_DISABLED: () => FEATURE_DISABLED_MESSAGE,
+  FUELOS_FEATURE_DEPENDENCY: () => "فعّل المبيعات أولاً — الديون والمحاسبة والتقارير تعتمد عليها",
+  FUELOS_SALES_NOT_ENABLED: () => "العمل على المضخات غير مفعّل لمحطتك — اطلب من صاحب المحطة التواصل مع FuelOS",
 };
 
 function num(v: unknown): string {
