@@ -96,9 +96,9 @@ export default function SettingsPage() {
 
       {tab === "station" && <LocationTab stationId={current.stationId} canManage={canManage} />}
       {tab === "tanks" && <EquipmentTab stationId={current.stationId} canManage={canManage} />}
-      {tab === "rewards" && (featuresGate("loyalty") === "locked" ? <LockedSection /> : <RewardsTab stationId={current.stationId} canManage={canManage} currency={current.currencyLabel} />)}
-      {tab === "devices" && (featuresGate("sales") === "locked" ? <LockedSection /> : <DevicesTab stationId={current.stationId} canManage={canManageDevices} />)}
-      {tab === "promos" && (featuresGate("offers") === "locked" ? <LockedSection /> : <PromosTab stationId={current.stationId} canManage={canManage || current.role === "shift_manager"} />)}
+      {tab === "rewards" && (featuresGate("loyalty") !== "open" ? <LockedSection /> : <RewardsTab stationId={current.stationId} canManage={canManage} currency={current.currencyLabel} />)}
+      {tab === "devices" && (featuresGate("sales") !== "open" ? <LockedSection /> : <DevicesTab stationId={current.stationId} canManage={canManageDevices} />)}
+      {tab === "promos" && (featuresGate("offers") !== "open" ? <LockedSection /> : <PromosTab stationId={current.stationId} canManage={canManage || current.role === "shift_manager"} />)}
       {tab === "notifications" && <NotificationsTab canManage={canManage} />}
 
       {tab === "users" && (
