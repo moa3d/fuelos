@@ -10,6 +10,10 @@
 // lockout and audit happen in the database (verify_member_pin); this function only turns a verified
 // user into a Supabase session. Deploy with --no-verify-jwt: the caller has no session yet, and the
 // device secret is what authenticates the request.
+//
+// Sales switch (2026-12-02): when the station's `sales` section is switched off, roster answers
+// FUELOS_SALES_NOT_ENABLED (403) and so does login — except for a worker who still has a shift open
+// on that station, who may sign in to close it (a switch-off must never strand an open shift).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -27,6 +31,7 @@ const STATUS: Record<string, number> = {
   FUELOS_BAD_REQUEST: 400,
   FUELOS_DEVICE_NOT_REGISTERED: 401,
   FUELOS_PIN_INVALID: 401,
+  FUELOS_SALES_NOT_ENABLED: 403,
   FUELOS_PIN_NOT_SET: 404,
   FUELOS_PIN_LOCKED: 423,
   FUELOS_PIN_LOGIN_UNAVAILABLE: 409,
@@ -68,7 +73,23 @@ async function roster(deviceId: string, secret: string): Promise<Response> {
   return json({ station: res.station, members: res.members });
 }
 
+// Does this worker still have a shift open (or reopened) on the station this device belongs to?
+async function hasOpenShift(deviceId: string, userId: string): Promise<boolean> {
+  const { data: dev, error: devErr } = await admin.from("devices").select("station_id").eq("id", deviceId).maybeSingle();
+  if (devErr) throw new Error(`devices lookup: ${devErr.message}`);
+  if (!dev) return false;
+  const { data, error } = await admin.from("shifts").select("id")
+    .eq("station_id", dev.station_id).eq("attendant_id", userId).in("status", ["open", "reopened"]).limit(1);
+  if (error) throw new Error(`open shift lookup: ${error.message}`);
+  return (data?.length ?? 0) > 0;
+}
+
 async function login(deviceId: string, secret: string, userId: string, pin: string): Promise<Response> {
+  const gate = await rpc("device_roster", { p_device_id: deviceId, p_secret: secret });
+  if (!gate.ok && !(gate.code === "FUELOS_SALES_NOT_ENABLED" && await hasOpenShift(deviceId, userId))) {
+    return fail(gate.code!);
+  }
+
   const res = await rpc("verify_member_pin", {
     p_device_id: deviceId, p_secret: secret, p_user: userId, p_pin: pin,
   });

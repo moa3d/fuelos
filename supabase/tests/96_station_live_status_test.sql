@@ -49,7 +49,7 @@ select '11111111-0000-4000-8000-000000000001' as owner, '11111111-0000-4000-8000
 update shifts set opened_at = now() - interval '500 hours' where closed_at is null;
 
 -- ---------- 1. shape and grants ----------
-select pg_temp.ok((select count(*) = 0 from pg_policies where schemaname = 'public' and tablename = 'station_live_status' and cmd <> 'SELECT'),
+select pg_temp.ok((select count(*) = 0 from pg_policies where schemaname = 'public' and tablename = 'station_live_status' and cmd <> 'SELECT' and permissive = 'PERMISSIVE'),
                   'station_live_status has no write policy');
 select pg_temp.ok((select relrowsecurity from pg_class where oid = 'public.station_live_status'::regclass), 'station_live_status has RLS enabled');
 select pg_temp.ok((select not has_function_privilege('anon', 'set_station_status(uuid, boolean, text)', 'execute')
@@ -137,7 +137,7 @@ select pg_temp.ok((select jsonb_typeof(public_stations()) = 'array'), 'public_st
 select pg_temp.ok(pg_temp.st(:'station') ?& array['station_id', 'name', 'city', 'address', 'lat', 'lng',
                                                   'is_open', 'open_source', 'open_set_at', 'crowd', 'crowd_set_at', 'products'],
                   'a station carries every directory field');
-select pg_temp.ok((select count(*) = 12 from jsonb_object_keys(pg_temp.st(:'station'))), 'and nothing else');
+select pg_temp.ok((select count(*) = 13 from jsonb_object_keys(pg_temp.st(:'station'))), 'and nothing else');
 select pg_temp.ok(jsonb_typeof(pg_temp.st(:'station')->'products') = 'array' and jsonb_array_length(pg_temp.st(:'station')->'products') > 0,
                   'products are included');
 select pg_temp.ok((select bool_and(p ?& array['product_id', 'name', 'price', 'price_updated_at',

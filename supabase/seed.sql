@@ -50,6 +50,8 @@ insert into plans (code, name, monthly_price, per_station, limits, features) val
   ('basic',   'أساسية', 150000, false, '{"stations":1,"users":5}',  '{}'),
   ('pro',     'احترافية', 300000, false, '{"stations":1,"users":15}', '{credit_accounts,advanced_reports,loyalty}'),
   ('network', 'شبكة',    250000, true,  '{"stations":null,"users":null}', '{credit_accounts,advanced_reports,loyalty,multi_station}');
+-- the old Syrian-pound plans are retired (the 2026-12-02 migration does this on a database that already has them)
+update plans set currency = 'SYP', is_active = false where code in ('basic', 'pro', 'network');
 insert into platform_staff (user_id, role) values ('11111111-0000-4000-8000-000000000007', 'platform_admin');
 insert into customers (id, full_name, phone) values ('11111111-0000-4000-8000-000000000006', 'رنا عيسى', '+963900000006');
 
@@ -78,9 +80,12 @@ begin
   v_station := create_station(null, 'محطة النور', 'SYP', 'دمشق', 'أحمد سالم');
   update stations set status = 'active', address = 'طريق المطار، الفرع الرئيسي', timezone = 'Asia/Damascus'
    where id = v_station returning organization_id into v_org;
+  -- the demo station runs with every section switched on (a station an owner creates himself starts on the free set)
+  update station_features set enabled = true where station_id = v_station;
+  update organization_features set enabled = true where organization_id = v_org;
   update organizations set name = 'شركة النور للمحروقات' where id = v_org;
   insert into subscriptions (organization_id, plan_id, status, trial_ends_at)
-  select v_org, id, 'trial', now() + interval '14 days' from plans where code = 'pro';
+  select v_org, id, 'trial', now() + interval '14 days' from plans where code = 'complete';
 
   insert into station_members (station_id, user_id, role, status, display_name) values
     (v_station, u_acct,    'accountant',    'active', 'ليلى حداد'),
