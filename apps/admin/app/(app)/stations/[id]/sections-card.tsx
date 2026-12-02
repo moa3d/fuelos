@@ -278,6 +278,7 @@ function SwitchRow({ label, checked, disabled, hint, onChange }: {
         role="switch"
         aria-checked={checked}
         disabled={disabled}
+        dir="ltr"
         onClick={() => !disabled && onChange(!checked)}
         className={
           "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors " +
