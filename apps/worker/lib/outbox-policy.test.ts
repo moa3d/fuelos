@@ -41,3 +41,13 @@ test("a submit replayed after its answer was lost counts as sent", () => {
   assert.equal(alreadyApplied("record_sale", f), false);
   assert.equal(alreadyApplied("submit_shift", { status: 400, code: "P0001", message: "FUELOS_REASON_REQUIRED" }), false);
 });
+
+test("FUELOS_FEATURE_DISABLED and FUELOS_SALES_NOT_ENABLED are terminal business rejections", () => {
+  // Same class as FUELOS_PERIOD_CLOSED: permanent, never retried
+  assert.equal(classifyFailure({ status: 400, code: "P0001", message: "FUELOS_PERIOD_CLOSED" }), "permanent");
+  assert.equal(classifyFailure({ status: 400, code: "P0001", message: "FUELOS_FEATURE_DISABLED" }), "permanent");
+  assert.equal(classifyFailure({ status: 400, code: "P0001", message: "FUELOS_SALES_NOT_ENABLED" }), "permanent");
+  // Not retried even if the response arrives with a 5xx status (e.g. feature check raises inside a transaction)
+  assert.equal(classifyFailure({ status: 500, message: "FUELOS_FEATURE_DISABLED" }), "permanent");
+  assert.equal(classifyFailure({ status: 500, message: "FUELOS_SALES_NOT_ENABLED" }), "permanent");
+});
