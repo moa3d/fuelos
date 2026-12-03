@@ -182,6 +182,9 @@ export default function PinLoginPage() {
 
           {state.status === "ready" && state.roster.members.length > 0 && (
             <>
+              {!state.roster.salesEnabled && (
+                <AlertBanner tone="warning" title="المبيعات غير مفعّلة لمحطتك. يمكنك الدخول فقط لإغلاق وردية مفتوحة." />
+              )}
               <h2 className="text-center text-body-strong-14 text-text-on-dark-muted">من أنت؟</h2>
               <ul className="mt-4 flex flex-wrap justify-center gap-4">
                 {state.roster.members.map((m) => {
