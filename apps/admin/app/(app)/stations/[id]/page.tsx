@@ -14,6 +14,7 @@ import {
 import { loadStationHeader, type StationHeader } from "@/lib/stations-data";
 import { stationBadge } from "@/lib/stations-rules";
 import { SectionsCard } from "./sections-card";
+import { StatusCard } from "./status-card";
 
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; header: StationHeader; readiness: ReadinessData };
 
@@ -54,6 +55,8 @@ export default function StationDetailPage() {
             </div>
             <StatusBadge tone={stationBadge(load.header.status).tone}>{stationBadge(load.header.status).label}</StatusBadge>
           </header>
+
+          <StatusCard stationId={params.id} />
 
           <SectionsCard stationId={params.id} />
 
