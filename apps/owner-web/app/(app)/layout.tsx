@@ -79,7 +79,7 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
         (features) => { if (alive) setFeaturesState({ stationId: readyStation!, status: "ready", features }); },
         () => {
           if (alive) setFeaturesState((prev) =>
-            prev?.stationId === readyStation && prev.status === "ready" ? prev : { stationId: readyStation!, status: "error" }
+            prev !== null && prev.stationId === readyStation && prev.status === "ready" ? prev : { stationId: readyStation!, status: "error" }
           );
         },
       );
