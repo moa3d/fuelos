@@ -4,7 +4,7 @@
 // mockup is really a health-by-region view, not a literal map, so no map library/lat-long is needed for it (a
 // real geographic map is still a separate, later thing). «طلب وصول مؤقت» stays real, unrelated to any of this.
 import {
-  cityHealth, deviceSyncStale, mrrCents, trialEndingSoon, type SubForMrr, type SubStatus, type TicketPriority, type TicketStatus, type Tone,
+  cityHealth, deviceSyncStale, mrrByCurrency, trialEndingSoon, type SubForMrr, type SubStatus, type TicketPriority, type TicketStatus, type Tone,
 } from "./dashboard-rules";
 import { cents } from "./money";
 import { supabase } from "./supabase";
@@ -18,7 +18,7 @@ export type CityGroup = { city: string; stationCount: number; tone: Tone; label:
 export type DashboardData = {
   activeStations: number; totalStations: number;
   totalUsers: number;
-  mrrCents: bigint;
+  mrrByCurrency: Record<string, bigint>;
   openTickets: number; urgentTickets: number;
   tickets: Ticket[];
   attention: AttentionItem[];
@@ -31,7 +31,7 @@ export async function loadDashboard(): Promise<DashboardData> {
   const [stationsRes, membersRes, subsRes, ticketsRes, devicesRes] = await Promise.all([
     sb.from("stations").select("id, name, city, status, organization_id").abortSignal(signal()),
     sb.from("station_members").select("user_id").eq("status", "active").abortSignal(signal()),
-    sb.from("subscriptions").select("id, organization_id, status, trial_ends_at, plans(monthly_price, per_station)").abortSignal(signal()),
+    sb.from("subscriptions").select("id, organization_id, status, trial_ends_at, plans(monthly_price, per_station, currency)").abortSignal(signal()),
     sb.from("support_tickets").select("id, number, subject, priority, status, station_id, created_at").neq("status", "resolved").order("created_at", { ascending: false }).abortSignal(signal()),
     sb.from("devices").select("station_id, last_sync_at").abortSignal(signal()),
   ]);
@@ -44,10 +44,11 @@ export async function loadDashboard(): Promise<DashboardData> {
   for (const s of stations) stationsByOrg.set(s.organization_id as string, (stationsByOrg.get(s.organization_id as string) ?? 0) + 1);
 
   const subsForMrr: SubForMrr[] = (subsRes.data ?? []).map((s) => {
-    const plan = s.plans as unknown as { monthly_price: string; per_station: boolean } | null;
+    const plan = s.plans as unknown as { monthly_price: string; per_station: boolean; currency: string } | null;
     return {
       status: s.status as SubStatus, planMonthlyPriceCents: cents(plan?.monthly_price ?? "0"),
       perStation: !!plan?.per_station, stationCount: stationsByOrg.get(s.organization_id as string) ?? 1,
+      currency: plan?.currency ?? "USD",
     };
   });
 
@@ -98,7 +99,7 @@ export async function loadDashboard(): Promise<DashboardData> {
     activeStations: stations.filter((s) => s.status === "active").length,
     totalStations: stations.length,
     totalUsers: new Set((membersRes.data ?? []).map((m) => m.user_id as string)).size,
-    mrrCents: mrrCents(subsForMrr),
+    mrrByCurrency: mrrByCurrency(subsForMrr),
     openTickets: tickets.filter((t) => t.status === "open").length,
     urgentTickets: tickets.filter((t) => t.priority === "high").length,
     tickets: tickets.slice(0, 6),

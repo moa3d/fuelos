@@ -272,6 +272,11 @@ insert into auth.users (id, email, created_at, updated_at) values ('11111111-000
 set local role authenticated;
 select pg_temp.act_as('11111111-0000-4000-8000-000000000099');
 select create_station(null, 'محطة أخرى', 'SYP') as other_station \gset
+-- a station an owner creates himself starts on the free set; this test reads the books of the new station
+reset role;
+update station_features set enabled = true where station_id = :'other_station';
+set local role authenticated;
+select pg_temp.act_as('11111111-0000-4000-8000-000000000099');
 select pg_temp.ok((select count(*) = 1 from stations), 'tenant isolation: owner sees only own station');
 select pg_temp.ok((select count(*) = 0 from shifts) and (select count(*) = 0 from sales), 'tenant isolation: no foreign shifts or sales');
 select pg_temp.ok((select count(*) = 21 from accounts), 'new station gets the 21 system accounts');

@@ -14,7 +14,8 @@ const RPC_FALLBACK_MESSAGE = "تعذّر تحديث الحالة — تحقق م
 const CROWD_LEVELS: CrowdLevel[] = ["none", "medium", "high"];
 
 export function StationStatusCard({ stationId }: { stationId: string }) {
-  const { current } = useOffice();
+  const { current, hasSection } = useOffice();
+  const publishLocked = !hasSection("publish");
   const [view, setView] = useState<OwnerStatusView>();
   const [loadError, setLoadError] = useState<string>();
   const [saveError, setSaveError] = useState<string>();
@@ -80,12 +81,24 @@ export function StationStatusCard({ stationId }: { stationId: string }) {
   // roles are owner / accountant / shift_manager, so the accountant is the one who is not allowed.
   // "Don't hide, explain" (fuelos-permissions): disable + say who can, same as ledger/page.tsx:90.
   const canChangeStatus = current.role !== "accountant";
-  const changeDisabledTitle = canChangeStatus ? undefined : "تغيير حالة المحطة متاح لصاحب المحطة ومدير المناوبة فقط";
-  const disabled = saving || !canChangeStatus;
+  const changeDisabledTitle = publishLocked
+    ? "قسم النشر غير مفعّل — تواصل مع FuelOS لتفعيله"
+    : canChangeStatus ? undefined : "تغيير حالة المحطة متاح لصاحب المحطة ومدير المناوبة فقط";
+  const disabled = saving || !canChangeStatus || publishLocked;
 
   return (
     <section className="flex flex-col gap-3 rounded-lg bg-surface-card p-4 shadow-card">
-      <h2 className="text-body-strong-14 text-text-secondary">حالة المحطة</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-body-strong-14 text-text-secondary">حالة المحطة</h2>
+        {publishLocked && (
+          <span className="flex items-center gap-1 text-body-small-12 text-text-muted" title="قسم النشر غير مفعّل">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>نشر الأسعار غير مفعّل</span>
+          </span>
+        )}
+      </div>
 
       <Button
         type="button"

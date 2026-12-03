@@ -10,3 +10,9 @@ export {
   CROWD_FRESH_MS, OPEN_FRESH_MS,
   type CrowdLevel, type OpenSource, type StatusTone, type StationStatusRow, type StationStatusView,
 } from "./station-status.ts";
+export {
+  STATION_SECTIONS, SECTION_LABEL, SALES_DEPENDENTS, FEATURE_DISABLED_MESSAGE,
+  normalizeSections, dependentsOn, canEnable, applyToggle,
+  type StationSection, type SectionKey,
+} from "./sections.ts";
+export { currencyLabel } from "./currency.ts";

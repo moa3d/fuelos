@@ -135,7 +135,7 @@ reset role;
 
 -- snapshots (service role / pg_cron): the now-active subscription counts
 select pg_temp.ok(snapshot_mrr() >= 1, 'snapshot_mrr() records active subscriptions');
-select pg_temp.ok((select amount = 300000 and stations = 1 from mrr_snapshots
+select pg_temp.ok((select amount = 60 and currency = 'USD' and stations = 1 from mrr_snapshots
                     where organization_id = :'org' and month = date_trunc('month', current_date)::date),
                   'the snapshot is the plan price for a non-per-station plan');
 select snapshot_mrr();

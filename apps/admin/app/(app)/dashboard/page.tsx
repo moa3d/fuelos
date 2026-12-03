@@ -4,7 +4,7 @@
 // billing is the serious case) — A1's own mockup is a stylized region view, not a literal geographic map, so
 // this needs no map library or lat/long. «طلب وصول مؤقت» is a real, audited, self-granted, ≤24h access_grants
 // row (never someone else's access — grants_create RLS enforces both).
-import { formatMoney, formatNumber } from "@fuelos/core";
+import { formatMoney, formatNumber, currencyLabel } from "@fuelos/core";
 import { AlertBanner, Button, StatusBadge, TextArea } from "@fuelos/ui";
 import { useEffect, useState } from "react";
 import { ticketBadge } from "@/lib/dashboard-rules";
@@ -16,12 +16,23 @@ import { useAdmin } from "../admin-context";
 
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; data: DashboardData };
 
+/** Returns the nth line (0 = USD first, 1 = next non-zero) for the MRR KPI card. Never sums across currencies. */
+function mrrLine(mrrByCurrency: Record<string, bigint>, index: number): string | undefined {
+  const parts: string[] = [];
+  if (mrrByCurrency["USD"] && mrrByCurrency["USD"] > 0n)
+    parts.push(formatMoney(centsStr(mrrByCurrency["USD"]), currencyLabel("USD")));
+  for (const [cur, amount] of Object.entries(mrrByCurrency)) {
+    if (cur !== "USD" && amount > 0n)
+      parts.push(formatMoney(centsStr(amount), currencyLabel(cur)));
+  }
+  return parts[index];
+}
+
 export default function DashboardPage() {
   const { userId } = useAdmin();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [tick, setTick] = useState(0);
   const [requesting, setRequesting] = useState(false);
-  const money = (c: bigint) => formatMoney(centsStr(c), "ل.س");
 
   useEffect(() => {
     loadDashboard().then((data) => setLoad({ status: "ready", data }), () => setLoad({ status: "error" }));
@@ -52,7 +63,7 @@ export default function DashboardPage() {
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <Kpi label="المحطات النشطة" value={`${load.data.activeStations} / ${load.data.totalStations}`} />
             <Kpi label="المستخدمون" value={formatNumber(load.data.totalUsers, 0)} />
-            <Kpi label="الإيراد الشهري المتكرر" value={money(load.data.mrrCents)} />
+            <Kpi label="الإيراد الشهري المتكرر" value={mrrLine(load.data.mrrByCurrency, 0) ?? "—"} sub={mrrLine(load.data.mrrByCurrency, 1)} />
             <Kpi label="تذاكر الدعم المفتوحة" value={String(load.data.openTickets)} sub={load.data.urgentTickets > 0 ? `${load.data.urgentTickets} عاجلة` : undefined} tone={load.data.urgentTickets > 0 ? "danger" : undefined} />
           </div>
 

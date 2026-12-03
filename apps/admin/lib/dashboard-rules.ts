@@ -6,15 +6,18 @@ export type TicketStatus = "open" | "in_progress" | "resolved";
 export type TicketPriority = "low" | "medium" | "high";
 export type Tone = "success" | "warning" | "danger" | "info" | "neutral";
 
-export type SubForMrr = { status: SubStatus; planMonthlyPriceCents: bigint; perStation: boolean; stationCount: number };
+export type SubForMrr = { status: SubStatus; planMonthlyPriceCents: bigint; perStation: boolean; stationCount: number; currency: string };
 
-/** Recurring revenue: ACTIVE subscriptions only — matches mrr_snapshots' own definition (docs/briefs/06a), so
- * the live figure and the historical trend never disagree. A per-station plan (e.g. «شبكة») multiplies by how
- * many stations that organization has. */
-export function mrrCents(subs: SubForMrr[]): bigint {
-  return subs
-    .filter((s) => s.status === "active")
-    .reduce((sum, s) => sum + s.planMonthlyPriceCents * BigInt(s.perStation ? s.stationCount : 1), 0n);
+/** Recurring revenue per currency: ACTIVE subscriptions only — matches mrr_snapshots' own definition (docs/briefs/06a),
+ * so the live figure and the historical trend never disagree. A per-station plan multiplies by how many stations that
+ * organization has. Amounts of different currencies are never added together. */
+export function mrrByCurrency(subs: SubForMrr[]): Record<string, bigint> {
+  const out: Record<string, bigint> = {};
+  for (const s of subs) {
+    if (s.status !== "active") continue;
+    out[s.currency] = (out[s.currency] ?? 0n) + s.planMonthlyPriceCents * BigInt(s.perStation ? s.stationCount : 1);
+  }
+  return out;
 }
 
 /** Whole days from now until an ISO timestamp; negative once past. */

@@ -1,7 +1,7 @@
 // FuelOS — attendant PIN login on a registered device (screen L2).
 //
 // POST { action: "roster", device_id, device_secret }
-//   → { station: { id, name }, members: [{ user_id, display_name, role }] }
+//   → { station: { id, name }, members: [{ user_id, display_name, role }], sales_enabled: boolean }
 // POST { action: "login", device_id, device_secret, user_id, pin }
 //   → { session: { access_token, refresh_token, expires_at, expires_in, token_type }, user_id, station_id }
 // Errors → { error: { code: "FUELOS_*", ... } }. The app maps the code to Arabic; never show it raw.
@@ -10,6 +10,12 @@
 // lockout and audit happen in the database (verify_member_pin); this function only turns a verified
 // user into a Supabase session. Deploy with --no-verify-jwt: the caller has no session yet, and the
 // device secret is what authenticates the request.
+//
+// Sales switch (2026-12-02): when the station's `sales` section is switched off, device_roster lists only the workers
+// who still have a shift open (or reopened) there and flags `sales_enabled: false`, so the app can show the PIN list and
+// such a worker can sign in to close the shift (a switch-off must never strand an open shift). When nobody has an open
+// shift the answer is FUELOS_SALES_NOT_ENABLED (403). login follows the same list: with sales off, only a listed worker
+// may sign in.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -27,6 +33,7 @@ const STATUS: Record<string, number> = {
   FUELOS_BAD_REQUEST: 400,
   FUELOS_DEVICE_NOT_REGISTERED: 401,
   FUELOS_PIN_INVALID: 401,
+  FUELOS_SALES_NOT_ENABLED: 403,
   FUELOS_PIN_NOT_SET: 404,
   FUELOS_PIN_LOCKED: 423,
   FUELOS_PIN_LOGIN_UNAVAILABLE: 409,
@@ -65,10 +72,18 @@ async function rpc(name: string, args: Record<string, unknown>): Promise<RpcResu
 async function roster(deviceId: string, secret: string): Promise<Response> {
   const res = await rpc("device_roster", { p_device_id: deviceId, p_secret: secret });
   if (!res.ok) return fail(res.code!);
-  return json({ station: res.station, members: res.members });
+  return json({ station: res.station, members: res.members, sales_enabled: res.sales_enabled !== false });
 }
 
 async function login(deviceId: string, secret: string, userId: string, pin: string): Promise<Response> {
+  const gate = await rpc("device_roster", { p_device_id: deviceId, p_secret: secret });
+  if (!gate.ok) return fail(gate.code!);
+  // sales switched off: the roster only lists workers with an open shift, and only they may sign in
+  if (gate.sales_enabled === false) {
+    const members = (gate.members ?? []) as { user_id: string }[];
+    if (!members.some((m) => m.user_id === userId)) return fail("FUELOS_SALES_NOT_ENABLED");
+  }
+
   const res = await rpc("verify_member_pin", {
     p_device_id: deviceId, p_secret: secret, p_user: userId, p_pin: pin,
   });

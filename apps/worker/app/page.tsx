@@ -114,6 +114,7 @@ export default function PinLoginPage() {
 
   const stationName = state.status === "ready" ? state.roster.station.name : undefined;
   const deviceProblem = state.status === "error" && state.code === "FUELOS_DEVICE_NOT_REGISTERED";
+  const salesNotEnabled = state.status === "error" && state.code === "FUELOS_SALES_NOT_ENABLED";
 
   return (
     <main className="safe-top min-h-dvh bg-brand-dark text-text-on-dark">
@@ -157,6 +158,8 @@ export default function PinLoginPage() {
                   <AlertBanner tone="danger" title={state.message} />
                   <Button variant="action" size="lg" block onClick={() => router.push("/setup")}>إعداد الجهاز</Button>
                 </>
+              ) : salesNotEnabled ? (
+                <AlertBanner tone="danger" title={state.message} />
               ) : (
                 <>
                   <AlertBanner tone="danger" title={state.message}
@@ -179,6 +182,9 @@ export default function PinLoginPage() {
 
           {state.status === "ready" && state.roster.members.length > 0 && (
             <>
+              {!state.roster.salesEnabled && (
+                <AlertBanner tone="warning" title="المبيعات غير مفعّلة لمحطتك. يمكنك الدخول فقط لإغلاق وردية مفتوحة." />
+              )}
               <h2 className="text-center text-body-strong-14 text-text-on-dark-muted">من أنت؟</h2>
               <ul className="mt-4 flex flex-wrap justify-center gap-4">
                 {state.roster.members.map((m) => {

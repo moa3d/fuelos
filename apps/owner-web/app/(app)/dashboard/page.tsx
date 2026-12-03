@@ -1,7 +1,7 @@
 "use client";
 // O1 — لوحة القيادة (design/screens/O1.png). Most critical first: alerts, then KPIs, then detail.
 // Amounts come from the server (shift_summary, tank_book_levels, approvals, ledger); see lib/dashboard.ts.
-import { formatDay, formatMoney, formatNumber, formatTime } from "@fuelos/core";
+import { formatDay, formatMoney, formatNumber, formatTime, FEATURE_DISABLED_MESSAGE } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge, type BadgeTone } from "@fuelos/ui";
 import { useEffect, useRef, useState } from "react";
 import { MeterPhotos, type DisplayShot } from "@/components/MeterPhotos";
@@ -20,11 +20,14 @@ const PERIODS: [Period, string][] = [["today", "اليوم"], ["yesterday", "أ�
 const PERIOD_WORD: Record<Period, string> = { today: "اليوم", yesterday: "أمس", week: "آخر 7 أيام", month: "هذا الشهر" };
 
 export default function DashboardPage() {
-  const { current } = useOffice();
+  const { current, hasSection } = useOffice();
   const [period, setPeriod] = useState<Period>("today");
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [tick, setTick] = useState(0);
   const canSeeFinance = current.role === "owner" || current.role === "accountant";
+  const salesOn = hasSection("sales");
+  const inventoryOn = hasSection("inventory");
+  const accountingOn = hasSection("accounting");
 
   useEffect(() => {
     let alive = true;
@@ -84,8 +87,9 @@ export default function DashboardPage() {
 
       {load.status === "ready" && (
         <>
-          <Alerts data={load.data} money={money} />
-          <Kpis data={load.data} money={money} canSeeFinance={canSeeFinance} period={period} />
+          <Alerts data={load.data} money={money} salesOn={salesOn} inventoryOn={inventoryOn} />
+          <Kpis data={load.data} money={money} canSeeFinance={canSeeFinance} period={period}
+            salesOn={salesOn} accountingOn={accountingOn} />
 
           <div className="grid gap-6 lg:grid-cols-3">
             <section className="rounded-lg bg-surface-card p-6 shadow-card lg:col-span-2">
@@ -93,17 +97,35 @@ export default function DashboardPage() {
                 <h2 className="text-heading-h2-20">المبيعات اليومية</h2>
                 <span className="text-body-small-12 text-text-secondary">باللتر · 15 يوماً حتى نهاية الفترة · من قراءات العدادات</span>
               </div>
-              <DailyChart rows={load.data.daily} endDay={load.data.chartEndDay} />
+              {salesOn ? (
+                <DailyChart rows={load.data.daily} endDay={load.data.chartEndDay} />
+              ) : (
+                <SectionLockedNote />
+              )}
             </section>
-            <Tanks tanks={load.data.tanks} />
+            {inventoryOn ? (
+              <Tanks tanks={load.data.tanks} />
+            ) : (
+              <section className="rounded-lg bg-surface-muted p-6">
+                <h2 className="mb-3 text-heading-h2-20">الخزانات</h2>
+                <SectionLockedNote />
+              </section>
+            )}
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">
             <RecentOps approvals={load.data.approvals} money={money} />
-            <Shifts shifts={load.data.shifts} total={load.data.shiftsCount} money={money} />
+            {salesOn ? (
+              <Shifts shifts={load.data.shifts} total={load.data.shiftsCount} money={money} />
+            ) : (
+              <section className="rounded-lg bg-surface-muted p-6">
+                <h2 className="mb-3 text-heading-h2-20">المناوبات</h2>
+                <SectionLockedNote />
+              </section>
+            )}
           </div>
 
-          <RecentShiftsSection key={current.stationId} stationId={current.stationId} money={money} />
+          {salesOn && <RecentShiftsSection key={current.stationId} stationId={current.stationId} money={money} />}
         </>
       )}
     </div>
@@ -121,30 +143,36 @@ function periodText(p: { from: string; to: string; timezone: string }): string {
 }
 
 // ---------- alerts: the riskiest first ----------
-function Alerts({ data, money }: { data: DashboardData; money: (v: bigint) => string }) {
+function Alerts({ data, money, salesOn, inventoryOn }: {
+  data: DashboardData; money: (v: bigint) => string; salesOn: boolean; inventoryOn: boolean;
+}) {
   const items: { tone: "danger" | "warning"; title: string; body: string; weight: number }[] = [];
-  for (const a of data.approvals.filter((x) => x.status === "pending")) {
-    if (a.type === "shift_close") {
-      const diff = cents(a.payload.cash_diff as string | number | null);
-      if (diff !== 0n) items.push({
-        tone: "danger", weight: Number((diff < 0n ? -diff : diff) / 100n) + 1e9,
-        title: `فرق صندوق ${money(diff)}`,
-        body: `مناوبة ${a.requestedBy} · بانتظار اعتمادك`,
-      });
-    } else if (a.type === "credit_over_limit") {
-      items.push({
-        tone: "warning", weight: 5e8,
-        title: "بيع آجل فوق الحد",
-        body: `${String(a.payload.company ?? "")} · ${money(cents(a.payload.amount as string | number))} · بانتظار موافقتك`,
-      });
+  if (salesOn) {
+    for (const a of data.approvals.filter((x) => x.status === "pending")) {
+      if (a.type === "shift_close") {
+        const diff = cents(a.payload.cash_diff as string | number | null);
+        if (diff !== 0n) items.push({
+          tone: "danger", weight: Number((diff < 0n ? -diff : diff) / 100n) + 1e9,
+          title: `فرق صندوق ${money(diff)}`,
+          body: `مناوبة ${a.requestedBy} · بانتظار اعتمادك`,
+        });
+      } else if (a.type === "credit_over_limit") {
+        items.push({
+          tone: "warning", weight: 5e8,
+          title: "بيع آجل فوق الحد",
+          body: `${String(a.payload.company ?? "")} · ${money(cents(a.payload.amount as string | number))} · بانتظار موافقتك`,
+        });
+      }
     }
   }
-  for (const t of data.tanks.filter((x) => x.bookPct < x.minPct)) {
-    items.push({
-      tone: "warning", weight: 1e8 - t.bookPct,
-      title: `${t.product}: ${formatNumber(t.bookPct)}% من سعة ${t.name}`,
-      body: `حسب المخزون الدفتري${t.lastDipAt ? ` · آخر قياس ${formatTime(t.lastDipAt)}` : ""} · اطلب توريداً`,
-    });
+  if (inventoryOn) {
+    for (const t of data.tanks.filter((x) => x.bookPct < x.minPct)) {
+      items.push({
+        tone: "warning", weight: 1e8 - t.bookPct,
+        title: `${t.product}: ${formatNumber(t.bookPct)}% من سعة ${t.name}`,
+        body: `حسب المخزون الدفتري${t.lastDipAt ? ` · آخر قياس ${formatTime(t.lastDipAt)}` : ""} · اطلب توريداً`,
+      });
+    }
   }
   if (items.length === 0) return null;
   const top = items.sort((a, b) => b.weight - a.weight).slice(0, 3);
@@ -158,25 +186,34 @@ function Alerts({ data, money }: { data: DashboardData; money: (v: bigint) => st
 }
 
 // ---------- KPIs (all from dashboard_summary) ----------
-function Kpis({ data, money, canSeeFinance, period }: {
+function Kpis({ data, money, canSeeFinance, period, salesOn, accountingOn }: {
   data: DashboardData; money: (v: string | number | bigint) => string; canSeeFinance: boolean; period: Period;
+  salesOn: boolean; accountingOn: boolean;
 }) {
   const s = data.summary;
   const openFills = cents(s.recorded_open_fills);
-  const finance = canSeeFinance && s.estimated_profit !== null;
+  const finance = accountingOn && canSeeFinance && s.estimated_profit !== null;
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      <Kpi title={`المبيعات · ${PERIOD_WORD[period]}`} value={money(s.meter_sales)}
-        note={`${formatNumber(Math.round(Number(s.liters)))} لتر من العدادات${openFills > 0n ? ` · + ${money(openFills)} في ${s.recorded_open_fills_count} تعبئات على مضخات مفتوحة` : ""}`} />
-      {finance ? (
+      {salesOn ? (
+        <Kpi title={`المبيعات · ${PERIOD_WORD[period]}`} value={money(s.meter_sales)}
+          note={`${formatNumber(Math.round(Number(s.liters)))} لتر من العدادات${openFills > 0n ? ` · + ${money(openFills)} في ${s.recorded_open_fills_count} تعبئات على مضخات مفتوحة` : ""}`} />
+      ) : <SectionLockedKpi title={`المبيعات · ${PERIOD_WORD[period]}`} />}
+      {!accountingOn ? (
+        <SectionLockedKpi title="الربح التقديري" />
+      ) : finance ? (
         <Kpi title="الربح التقديري" badge={s.profit_complete ? undefined : <StatusBadge tone="info">تقديري</StatusBadge>}
           value={money(s.estimated_profit!)}
           note={s.profit_complete ? "كل المناوبات معتمدة وتكاليف التوريد مكتملة"
             : "يكتمل بعد اعتماد كل المناوبات وإدخال تكلفة كل توريد"} />
       ) : <LockedKpi title="الربح التقديري" />}
-      <Kpi title="النقد المتوقع" value={money(s.expected_cash)}
-        note={s.shifts_total === 0 ? "لا توجد مناوبات" : `${s.shifts_closed} من ${s.shifts_total} مناوبات مغلقة`} />
-      {finance && s.receivables !== null ? (
+      {salesOn ? (
+        <Kpi title="النقد المتوقع" value={money(s.expected_cash)}
+          note={s.shifts_total === 0 ? "لا توجد مناوبات" : `${s.shifts_closed} من ${s.shifts_total} مناوبات مغلقة`} />
+      ) : <SectionLockedKpi title="النقد المتوقع" />}
+      {!accountingOn ? (
+        <SectionLockedKpi title="الديون المستحقة" />
+      ) : finance && s.receivables !== null ? (
         <Kpi title="الديون المستحقة" value={money(s.receivables)}
           note={s.overdue_companies ? `${s.overdue_companies} شركات متأخرة في السداد` : "لا توجد شركات متأخرة"}
           alert={(s.overdue_companies ?? 0) > 0} />
@@ -204,6 +241,23 @@ function LockedKpi({ title }: { title: string }) {
       <h2 className="text-body-strong-14 text-text-secondary">{title}</h2>
       <p className="text-body-regular-14 text-text-secondary">متاح لصاحب المحطة والمحاسب فقط</p>
     </section>
+  );
+}
+
+/** Section is off for this station — show the FEATURE_DISABLED_MESSAGE instead of zeroes. */
+function SectionLockedKpi({ title }: { title: string }) {
+  return (
+    <section className="flex flex-col gap-2 rounded-lg bg-surface-muted p-5">
+      <h2 className="text-body-strong-14 text-text-secondary">{title}</h2>
+      <p className="text-body-regular-14 text-text-secondary">{FEATURE_DISABLED_MESSAGE}</p>
+    </section>
+  );
+}
+
+/** Inline lock note for widget bodies (chart area, tank area, etc.). */
+function SectionLockedNote() {
+  return (
+    <p className="text-body-regular-14 text-text-secondary">{FEATURE_DISABLED_MESSAGE}</p>
   );
 }
 

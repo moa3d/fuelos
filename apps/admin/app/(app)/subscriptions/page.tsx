@@ -4,21 +4,31 @@
 // record_subscription_payment() — platform ADMIN only, support gets 42501 (docs/briefs/06a, done) — which
 // appends a real subscription_payments row and activates the subscription until the new renewal date. The MRR
 // trend reads mrr_snapshots and shows only the months that actually exist; no invented history.
-import { formatDay, formatMoney, formatNumber } from "@fuelos/core";
+import { formatDay, formatMoney, formatNumber, currencyLabel, SECTION_LABEL, errorMessage } from "@fuelos/core";
 import { AlertBanner, Button, Input, StatusBadge, TextArea } from "@fuelos/ui";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { subscriptionBadge } from "@/lib/dashboard-rules";
 import { centsStr } from "@/lib/money";
-import { featureChecklist } from "@/lib/subscriptions-rules";
 import {
   cancelSubscription, changeSubscriptionPlan, isPlatformAdmin, loadMrrTrend, loadPaymentHistory, loadSubscriptions,
-  recordPayment, PAYMENT_METHOD_LABEL, type MrrMonth, type Outcome, type Payment, type PaymentMethod,
+  recordPayment, setPlanPrice, PAYMENT_METHOD_LABEL, type MrrMonth, type Outcome, type Payment, type PaymentMethod,
   type PlanUsage, type SubscriptionRow, type SubscriptionsData,
 } from "@/lib/subscriptions-data";
 
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; data: SubscriptionsData };
 type Filter = "all" | "attention";
+
+function mrrKpiValue(mrrByCurrency: Record<string, bigint>): string {
+  const parts: string[] = [];
+  if (mrrByCurrency["USD"] && mrrByCurrency["USD"] > 0n)
+    parts.push(formatMoney(centsStr(mrrByCurrency["USD"]), currencyLabel("USD")));
+  for (const [cur, amount] of Object.entries(mrrByCurrency)) {
+    if (cur !== "USD" && amount > 0n)
+      parts.push(formatMoney(centsStr(amount), currencyLabel(cur)));
+  }
+  return parts.join(" · ") || "—";
+}
 
 export default function SubscriptionsPage() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -26,7 +36,6 @@ export default function SubscriptionsPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [admin, setAdmin] = useState(false);
   const [trend, setTrend] = useState<MrrMonth[]>();
-  const money = (c: bigint) => formatMoney(centsStr(c), "ل.س");
 
   useEffect(() => {
     loadSubscriptions().then((data) => setLoad({ status: "ready", data }), () => setLoad({ status: "error" }));
@@ -57,13 +66,13 @@ export default function SubscriptionsPage() {
             <Kpi label="متأخرة الدفع" value={String(load.data.pastDueStations)} tone={load.data.pastDueStations > 0 ? "danger" : undefined} />
             <Kpi label="تجارب نشطة" value={String(load.data.activeTrials)} />
             <Kpi label="محطات مدفوعة" value={String(load.data.paidStations)} />
-            <Kpi label="الإيراد الشهري المتكرر" value={money(load.data.mrrCents)} />
+            <Kpi label="الإيراد الشهري المتكرر" value={mrrKpiValue(load.data.mrrByCurrency)} />
           </div>
 
-          {trend && trend.length > 0 && <MrrTrendChart trend={trend} money={money} />}
+          {trend && trend.length > 0 && <MrrTrendChart trend={trend} />}
 
           <div className="grid gap-4 lg:grid-cols-3">
-            {load.data.plans.map((p) => <PlanCard key={p.id} plan={p} money={money} />)}
+            {load.data.plans.map((p) => <PlanCard key={p.id} plan={p} admin={admin} onChanged={refresh} />)}
           </div>
 
           <section className="rounded-lg bg-surface-card shadow-card">
@@ -101,24 +110,44 @@ function needsAction(s: SubscriptionRow): boolean {
   return s.status === "past_due" || (s.status === "trial" && !!s.trialEndsAt && Date.parse(s.trialEndsAt) - Date.now() < 3 * 86_400_000);
 }
 
-function MrrTrendChart({ trend, money }: { trend: MrrMonth[]; money: (c: bigint) => string }) {
-  const max = trend.reduce((m, t) => (t.amountCents > m ? t.amountCents : m), 1n);
+function MrrTrendChart({ trend }: { trend: MrrMonth[] }) {
+  // group by currency — amounts of different currencies are never added together
+  const byCurrency = new Map<string, MrrMonth[]>();
+  for (const m of trend) {
+    const arr = byCurrency.get(m.currency);
+    if (arr) arr.push(m); else byCurrency.set(m.currency, [m]);
+  }
+  // USD first, then others in insertion order
+  const orderedEntries: Array<[string, MrrMonth[]]> = [];
+  if (byCurrency.has("USD")) orderedEntries.push(["USD", byCurrency.get("USD")!]);
+  for (const [k, v] of byCurrency.entries()) { if (k !== "USD") orderedEntries.push([k, v]); }
+
   return (
     <section className="rounded-lg bg-surface-card p-6 shadow-card">
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="text-heading-h2-20">نمو الإيراد المتكرر</h2>
         <span className="text-body-small-12 text-text-secondary">من لقطات شهرية فعلية — لا تاريخ مُفترض قبل أول لقطة</span>
       </div>
-      <div className="flex items-end justify-between gap-2" style={{ height: 140 }}>
-        {trend.map((t, i) => (
-          <div key={t.month} className="flex flex-1 flex-col items-center gap-1">
-            <span className="text-body-small-12 text-text-secondary">{money(t.amountCents)}</span>
-            <div className={`w-full rounded-t-sm ${i === trend.length - 1 ? "bg-brand-primary" : "bg-surface-muted"}`}
-              style={{ height: Math.max(4, Number((t.amountCents * 90n) / max)) }} />
-            <span className="text-body-small-12 text-text-muted">{monthArabic(t.month)}</span>
+      {orderedEntries.map(([currency, months]) => {
+        const max = months.reduce((m, t) => (t.amountCents > m ? t.amountCents : m), 1n);
+        return (
+          <div key={currency} className={orderedEntries.length > 1 ? "mb-6 last:mb-0" : ""}>
+            {orderedEntries.length > 1 && (
+              <p className="mb-2 text-body-strong-14 text-text-secondary">{currencyLabel(currency)}</p>
+            )}
+            <div className="flex items-end justify-between gap-2" style={{ height: 140 }}>
+              {months.map((t, i) => (
+                <div key={t.month} className="flex flex-1 flex-col items-center gap-1">
+                  <span className="text-body-small-12 text-text-secondary">{formatMoney(centsStr(t.amountCents), currencyLabel(currency))}</span>
+                  <div className={`w-full rounded-t-sm ${i === months.length - 1 ? "bg-brand-primary" : "bg-surface-muted"}`}
+                    style={{ height: Math.max(4, Number((t.amountCents * 90n) / max)) }} />
+                  <span className="text-body-small-12 text-text-muted">{monthArabic(t.month)}</span>
+                </div>
+              ))}
+            </div>
           </div>
-        ))}
-      </div>
+        );
+      })}
     </section>
   );
 }
@@ -136,19 +165,65 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone?: "dan
   );
 }
 
-function PlanCard({ plan, money }: { plan: PlanUsage; money: (c: bigint) => string }) {
-  const checklist = featureChecklist(plan.features);
+function PlanCard({ plan, admin, onChanged }: { plan: PlanUsage; admin: boolean; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [price, setPrice] = useState(centsStr(plan.monthlyPriceCents));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+
+  async function savePrice() {
+    setBusy(true); setErr(undefined);
+    const res = await setPlanPrice(plan.id, price.trim())
+      .catch(() => ({ ok: false as const, message: errorMessage(undefined) }));
+    setBusy(false);
+    if (!res.ok) return setErr(res.message);
+    setEditing(false);
+    onChanged();
+  }
+
   return (
     <div className="rounded-lg border border-border-default bg-surface-card p-5 shadow-card">
       <p className="text-heading-h3-16">{plan.name}</p>
-      <p className="mt-2 text-number-l-24">{money(plan.monthlyPriceCents)} <span className="text-body-small-12 font-normal text-text-secondary">/ شهرياً{plan.perStation ? " لكل محطة" : ""}</span></p>
-      <ul className="mt-4 flex flex-col gap-1.5 text-body-small-12">
-        {checklist.map((f) => (
-          <li key={f.key} className={f.included ? "text-text-primary" : "text-text-muted line-through"}>
-            {f.included ? "✓" : "✕"} {f.label}
-          </li>
-        ))}
-      </ul>
+      <p className="mt-2 text-number-l-24">
+        {formatMoney(centsStr(plan.monthlyPriceCents), currencyLabel(plan.currency))}
+        <span className="text-body-small-12 font-normal text-text-secondary"> / شهرياً{plan.perStation ? " لكل محطة" : ""}</span>
+      </p>
+
+      {admin && !editing && (
+        <button type="button" onClick={() => { setEditing(true); setPrice(centsStr(plan.monthlyPriceCents)); setErr(undefined); }}
+          className="mt-2 text-body-small-12 text-brand-primary underline">
+          تعديل السعر
+        </button>
+      )}
+      {admin && editing && (
+        <div className="mt-2 flex flex-col gap-2">
+          {err && <p className="text-body-small-12 text-status-danger-700">{err}</p>}
+          <Input label="السعر الجديد" dir="ltr" inputMode="decimal" value={price}
+            onChange={(e) => setPrice(e.target.value)} suffix={currencyLabel(plan.currency)} />
+          <div className="flex gap-2">
+            <Button variant="action" disabled={busy || !price.trim()} onClick={savePrice}>
+              {busy ? "جارٍ الحفظ…" : "حفظ"}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => { setEditing(false); setErr(undefined); }}>
+              إلغاء
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-4">
+        <p className="mb-1 text-body-small-12 text-text-secondary">الأقسام المقترحة</p>
+        {plan.suggested.length === 0 ? (
+          <p className="text-body-small-12 text-text-muted">—</p>
+        ) : (
+          <ul className="flex flex-col gap-1 text-body-small-12">
+            {plan.suggested.map((s) => (
+              <li key={s} className="text-text-primary">✓ {SECTION_LABEL[s]}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <p className="mt-4 text-body-small-12 text-text-secondary">{plan.stationCount} محطة · {formatNumber(plan.userCount, 0)} مستخدم</p>
     </div>
   );
@@ -206,13 +281,13 @@ function SubscriptionRowView({ row, plans, admin, onChanged }: { row: Subscripti
           )}
         </div>
       </td>
-      {payOpen && <PaymentModal subscriptionId={row.id} stationName={row.stationName} admin={admin} onClose={() => setPayOpen(false)} onChanged={onChanged} />}
+      {payOpen && <PaymentModal subscriptionId={row.id} stationName={row.stationName} currency={row.currency} admin={admin} onClose={() => setPayOpen(false)} onChanged={onChanged} />}
     </tr>
   );
 }
 
-function PaymentModal({ subscriptionId, stationName, admin, onClose, onChanged }: {
-  subscriptionId: string; stationName: string; admin: boolean; onClose: () => void; onChanged: () => void;
+function PaymentModal({ subscriptionId, stationName, currency, admin, onClose, onChanged }: {
+  subscriptionId: string; stationName: string; currency: string; admin: boolean; onClose: () => void; onChanged: () => void;
 }) {
   const [history, setHistory] = useState<Payment[]>();
   const [amount, setAmount] = useState("");
@@ -254,7 +329,7 @@ function PaymentModal({ subscriptionId, stationName, admin, onClose, onChanged }
             <ul className="flex max-h-40 flex-col divide-y divide-border-default overflow-y-auto">
               {history.map((p) => (
                 <li key={p.id} className="py-2 text-body-small-12">
-                  <p className="text-body-strong-14">{formatMoney(centsStr(p.amountCents), "ل.س")} — {PAYMENT_METHOD_LABEL[p.method]}</p>
+                  <p className="text-body-strong-14">{formatMoney(centsStr(p.amountCents), currencyLabel(p.currency))} — {PAYMENT_METHOD_LABEL[p.method]}</p>
                   <p className="text-text-secondary">حتى {formatDay(p.renewsAt)} · {formatDay(p.createdAt)}{p.note ? ` · «${p.note}»` : ""}</p>
                 </li>
               ))}
@@ -266,7 +341,7 @@ function PaymentModal({ subscriptionId, stationName, admin, onClose, onChanged }
           <h3 className="text-heading-h3-16">تسجيل دفعة جديدة</h3>
           {!admin && <AlertBanner tone="info" title="تسجيل الدفعات للمدير فقط">حسابك «دعم» ولا يملك هذه الصلاحية.</AlertBanner>}
           {msg && <AlertBanner tone="danger" title={msg} />}
-          <Input label="المبلغ" dir="ltr" disabled={!admin} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} suffix="ل.س" />
+          <Input label="المبلغ" dir="ltr" disabled={!admin} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} suffix={currencyLabel(currency)} />
           <div className="flex flex-col gap-1">
             <label className="text-label-12 text-text-secondary">طريقة الدفع</label>
             <select value={method} disabled={!admin} onChange={(e) => setMethod(e.target.value as PaymentMethod)}

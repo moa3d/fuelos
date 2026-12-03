@@ -11,7 +11,19 @@ export type RpcFailure = { status: number; code?: string; message?: string; deta
  */
 export type FailureKind = "retry" | "auth" | "permanent";
 
+/**
+ * Terminal business codes that must never be retried even if the HTTP status looks like a server error.
+ * A feature-disabled check can run inside a Postgres transaction; if it raises inside one the proxy may
+ * wrap it in a 5xx.  Treat the message as the authoritative signal.
+ */
+const TERMINAL_FUELOS_MESSAGES = new Set([
+  "FUELOS_PERIOD_CLOSED",
+  "FUELOS_FEATURE_DISABLED",
+  "FUELOS_SALES_NOT_ENABLED",
+]);
+
 export function classifyFailure(f: RpcFailure): FailureKind {
+  if (f.message && TERMINAL_FUELOS_MESSAGES.has(f.message.trim())) return "permanent";
   if (f.status === 0 || f.status === 408 || f.status === 429 || f.status >= 500) return "retry";
   if (f.status === 401 || f.code === "PGRST301" || f.code === "PGRST303") return "auth";
   return "permanent";

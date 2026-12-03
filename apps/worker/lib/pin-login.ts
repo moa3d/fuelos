@@ -1,8 +1,8 @@
 // Client for the Edge Function `attendant-pin-login` (supabase/functions/attendant-pin-login).
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./env";
+import { parseRosterRaw, type Roster, type RosterRaw } from "./pin-login-parse";
 
-export type RosterMember = { user_id: string; display_name: string; role: "attendant" | "shift_manager" };
-export type Roster = { station: { id: string; name: string }; members: RosterMember[] };
+export type { Roster, RosterMember } from "./pin-login-parse";
 export type LoginSession = { access_token: string; refresh_token: string; expires_at: number; expires_in: number };
 export type LoginOk = { session: LoginSession; user_id: string; station_id: string };
 export type ApiError = { code: string; [detail: string]: unknown };
@@ -42,8 +42,10 @@ async function call<T>(body: Record<string, unknown>): Promise<Result<T>> {
   return { ok: true, data: json as T };
 }
 
-export function fetchRoster(deviceId: string, deviceSecret: string): Promise<Result<Roster>> {
-  return call<Roster>({ action: "roster", device_id: deviceId, device_secret: deviceSecret });
+export async function fetchRoster(deviceId: string, deviceSecret: string): Promise<Result<Roster>> {
+  const res = await call<RosterRaw>({ action: "roster", device_id: deviceId, device_secret: deviceSecret });
+  if (!res.ok) return res;
+  return { ok: true, data: parseRosterRaw(res.data) };
 }
 
 export function pinLogin(deviceId: string, deviceSecret: string, userId: string, pin: string): Promise<Result<LoginOk>> {

@@ -32,6 +32,7 @@ import {
 } from "@/lib/push-subscription";
 import { PromosTab } from "./promos-tab";
 import { useOffice } from "../office-context";
+import { LockedSection } from "@/components/LockedSection";
 
 const LocationPicker = dynamic(
   () => import("./location-picker").then((m) => m.LocationPicker),
@@ -48,7 +49,7 @@ const TABS: [Tab, string][] = [
 const ROLES: MemberRole[] = ["owner", "accountant", "shift_manager", "attendant"];
 
 export default function SettingsPage() {
-  const { current, userId } = useOffice();
+  const { current, userId, featuresGate } = useOffice();
   const canManage = current.role === "owner";
   const canManageDevices = current.role === "owner" || current.role === "shift_manager";
 
@@ -95,9 +96,9 @@ export default function SettingsPage() {
 
       {tab === "station" && <LocationTab stationId={current.stationId} canManage={canManage} />}
       {tab === "tanks" && <EquipmentTab stationId={current.stationId} canManage={canManage} />}
-      {tab === "rewards" && <RewardsTab stationId={current.stationId} canManage={canManage} currency={current.currencyLabel} />}
-      {tab === "devices" && <DevicesTab stationId={current.stationId} canManage={canManageDevices} />}
-      {tab === "promos" && <PromosTab stationId={current.stationId} canManage={canManage || current.role === "shift_manager"} />}
+      {tab === "rewards" && (featuresGate("loyalty") !== "open" ? <LockedSection /> : <RewardsTab stationId={current.stationId} canManage={canManage} currency={current.currencyLabel} />)}
+      {tab === "devices" && (featuresGate("sales") !== "open" ? <LockedSection /> : <DevicesTab stationId={current.stationId} canManage={canManageDevices} />)}
+      {tab === "promos" && (featuresGate("offers") !== "open" ? <LockedSection /> : <PromosTab stationId={current.stationId} canManage={canManage || current.role === "shift_manager"} />)}
       {tab === "notifications" && <NotificationsTab canManage={canManage} />}
 
       {tab === "users" && (
