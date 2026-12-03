@@ -81,8 +81,10 @@ export function StationStatusCard({ stationId }: { stationId: string }) {
   // roles are owner / accountant / shift_manager, so the accountant is the one who is not allowed.
   // "Don't hide, explain" (fuelos-permissions): disable + say who can, same as ledger/page.tsx:90.
   const canChangeStatus = current.role !== "accountant";
-  const changeDisabledTitle = canChangeStatus ? undefined : "تغيير حالة المحطة متاح لصاحب المحطة ومدير المناوبة فقط";
-  const disabled = saving || !canChangeStatus;
+  const changeDisabledTitle = publishLocked
+    ? "قسم النشر غير مفعّل — تواصل مع FuelOS لتفعيله"
+    : canChangeStatus ? undefined : "تغيير حالة المحطة متاح لصاحب المحطة ومدير المناوبة فقط";
+  const disabled = saving || !canChangeStatus || publishLocked;
 
   return (
     <section className="flex flex-col gap-3 rounded-lg bg-surface-card p-4 shadow-card">

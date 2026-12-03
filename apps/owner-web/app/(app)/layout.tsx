@@ -77,7 +77,11 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
     function fetch() {
       loadMyFeatures(readyStation!).then(
         (features) => { if (alive) setFeaturesState({ stationId: readyStation!, status: "ready", features }); },
-        () => { if (alive) setFeaturesState({ stationId: readyStation!, status: "error" }); },
+        () => {
+          if (alive) setFeaturesState((prev) =>
+            prev?.stationId === readyStation && prev.status === "ready" ? prev : { stationId: readyStation!, status: "error" }
+          );
+        },
       );
     }
 
@@ -189,11 +193,14 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
                           active ? "bg-brand-dark-700 text-text-on-dark" : "text-text-on-dark-muted hover:bg-brand-dark-800")}>
                         <span className="flex-1">{item.label}</span>
                         {isLocked && (
-                          <span aria-label="غير مفعّل" className="ms-1 opacity-60">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                            </svg>
-                          </span>
+                          <>
+                            <span className="sr-only">غير مفعّل</span>
+                            <span className="ms-1 opacity-60" aria-hidden>
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                              </svg>
+                            </span>
+                          </>
                         )}
                         {!isLocked && item.href === "/approvals" && pendingApprovals > 0 && (
                           <span className="flex size-6 items-center justify-center rounded-full bg-status-warning text-label-11 text-brand-dark"
