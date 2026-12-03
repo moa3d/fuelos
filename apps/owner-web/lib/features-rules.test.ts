@@ -56,6 +56,10 @@ test("sectionForPath: /salesforce → null (whole-segment match only)", () => {
   assert.equal(sectionForPath("/salesforce"), null);
 });
 
+test("sectionForPath: /support → null (always available)", () => {
+  assert.equal(sectionForPath("/support"), null);
+});
+
 // ---- featureGate ----
 
 const readyS1: FeatureState = {

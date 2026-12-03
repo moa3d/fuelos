@@ -28,6 +28,7 @@ const NAV: { href: string; label: string; ready: boolean }[] = [
   { href: "/expenses", label: "المصاريف والموردون", ready: true },
   { href: "/complaints", label: "الشكاوى والبلاغات", ready: true },
   { href: "/settings", label: "الإعدادات والمستخدمون", ready: true },
+  { href: "/support", label: "الدعم", ready: true },
 ];
 
 type State =
