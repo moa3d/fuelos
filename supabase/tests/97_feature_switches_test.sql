@@ -113,8 +113,13 @@ select pg_temp.ok(:'je2'::int > :'je1'::int, 'accounting off: reopening a shift 
 -- =====================================================================
 select pg_temp.as_user(:'owner');
 select issue_device_credential(:'station', 'dev-roster') as secret \gset
+select set_member_pin(:'station', :'mohamad', '4821');
+select set_member_pin(:'station', :'mgr', '4822');
+select set_member_pin(:'station', :'khaled', '4823');
 reset role;
-select pg_temp.ok((device_roster('dev-roster', :'secret') ->> 'ok')::boolean, 'sales on: the device roster is served');
+select pg_temp.ok((device_roster('dev-roster', :'secret') ->> 'ok')::boolean and (device_roster('dev-roster', :'secret') ->> 'sales_enabled')::boolean,
+                  'sales on: the device roster is served and flagged sales_enabled');
+select pg_temp.ok(jsonb_array_length(device_roster('dev-roster', :'secret') -> 'members') >= 3, 'and lists every PIN-enabled worker');
 select pg_temp.ok(pg_temp.sections(:'station', '{publish,offers,inventory,loyalty}') = 'publish,offers,inventory,loyalty', 'a platform admin switches sales (and its dependents) off');
 select pg_temp.as_user(:'mohamad');
 select pg_temp.ok((select count(*) = 1 from shifts where id = :'sh'), 'the attendant still sees his own open shift');
@@ -144,8 +149,23 @@ select pg_temp.throws(format('select decide_approval(%L, true, null, null)', :'r
 select pg_temp.ok((select (dashboard_summary(:'station', now() - interval '90 days', now()) ->> 'shifts_total')::int = 0), 'the dashboard shows no sales figures');
 select pg_temp.ok((select count(*) > 0 from pumps where station_id = :'station'), 'equipment and settings stay readable');
 reset role;
+select device_roster('dev-roster', :'secret')::text as ros \gset
+select pg_temp.ok((:'ros'::jsonb ->> 'ok')::boolean and (:'ros'::jsonb ->> 'sales_enabled')::boolean = false,
+                  'sales off, a worker has a shift open: the roster is still served, flagged sales_enabled = false');
+select pg_temp.ok((select coalesce(array_agg(x ->> 'user_id' order by x ->> 'user_id'), '{}') from jsonb_array_elements(:'ros'::jsonb -> 'members') x)
+                  = (select coalesce(array_agg(sh.attendant_id::text order by sh.attendant_id::text), '{}')
+                       from shifts sh where sh.station_id = :'station' and sh.status in ('open', 'reopened')),
+                  'and it lists only the workers who have a shift open (so they can sign in and close it)');
+select pg_temp.ok(jsonb_array_length(:'ros'::jsonb -> 'members') >= 1 and not exists (
+                    select 1 from jsonb_array_elements(:'ros'::jsonb -> 'members') x where (x ->> 'user_id') = :'mohamad'),
+                  'a worker with no open shift (mohamad closed his) is not listed');
+savepoint no_open_shifts;
+set local session_replication_role = replica;
+update shifts set status = 'submitted' where station_id = :'station' and status in ('open', 'reopened');
+set local session_replication_role = origin;
 select pg_temp.ok((device_roster('dev-roster', :'secret') ->> 'code') = 'FUELOS_SALES_NOT_ENABLED' and not (device_roster('dev-roster', :'secret') ->> 'ok')::boolean,
-                  'sales off: the device roster answers "sales not enabled" (the worker app shows its own message)');
+                  'sales off and nobody has an open shift: the roster answers "sales not enabled" (the worker app shows its own message)');
+rollback to savepoint no_open_shifts;
 
 -- =====================================================================
 -- 5. Offers, loyalty, inventory and the public side

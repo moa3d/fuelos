@@ -102,7 +102,7 @@ billed by agreement and recorded only as payments (it is not part of MRR).
 - `publish` off removes the station from the customer app's station list, price board and map (`public_stations`,
   `station_live_row`). `loyalty` off hides points for that station in the customer app.
 - Worker side: `attendant-pin-login` and `device_roster` return a distinct "sales not enabled" reason when `sales` is off,
-  so the worker app can say so instead of failing generically. A worker with a shift still open may sign in to close it;
+  so the worker app can say so instead of failing generically. With sales off the roster lists only workers who still have a shift open, so they can sign in to close it (anyone else gets the "sales not enabled" answer);
   an offline sale made before the switch-off still syncs for up to 7 days (device clock).
 - Rollout seed: every existing station gets all eight switches on and every organization gets `multi_station` on, so
   nothing changes at deploy. New stations: from `admin_create_station`, the chosen plan's suggested sections (free plan
