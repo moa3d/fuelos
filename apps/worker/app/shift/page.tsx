@@ -23,6 +23,7 @@ import { CheckIcon, StickyAction } from "../shift-parts";
 import { SavedSale } from "../saved-sale";
 import { StationStatusCard } from "../station-status-card";
 import { HeaderChip, WorkerHeader } from "../worker-header";
+import { RewardPanel } from "./reward-panel";
 
 type Mode = "liters" | "amount";
 const QUICK_AMOUNTS = ["2000", "5000", "10000"];
@@ -294,6 +295,15 @@ export default function QuickFillPage() {
             </section>
 
             <CustomerLinkCard stationId={ref?.stationId} online={online} customer={customer} onChange={setCustomer} />
+
+            {customer && ref?.stationId && (
+              <RewardPanel
+                stationId={ref.stationId}
+                online={online}
+                customer={customer}
+                onChange={(c) => setCustomer(c)}
+              />
+            )}
 
             <section className="flex flex-col gap-2 rounded-lg bg-surface-card p-4 shadow-card">
               <p className="text-body-small-12 text-text-secondary">

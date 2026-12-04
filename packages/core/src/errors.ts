@@ -55,6 +55,9 @@ const messages: Record<string, (d: ErrorDetail) => string> = {
   FUELOS_PENDING_APPROVALS: () => "هناك عمليات آجل بانتظار قرارك في هذه المناوبة",
   FUELOS_PERIOD_CLOSED: () => "الفترة المحاسبية مغلقة — سجّل التسوية في الفترة الحالية",
 
+  // loyalty
+  FUELOS_INSUFFICIENT_POINTS: () => "رصيد الزبون لا يكفي لهذه المكافأة",
+
   // feature switches
   FUELOS_FEATURE_DISABLED: () => FEATURE_DISABLED_MESSAGE,
   FUELOS_FEATURE_DEPENDENCY: () => "فعّل المبيعات أولاً — الديون والمحاسبة والتقارير تعتمد عليها",
