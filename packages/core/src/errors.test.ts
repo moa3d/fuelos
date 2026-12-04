@@ -9,3 +9,8 @@ test("feature error codes are mapped", () => {
   assert.notEqual(loginErrorMessage("FUELOS_SALES_NOT_ENABLED"), LOGIN_UNAVAILABLE_MESSAGE);
   assert.equal(isKnownError("FUELOS_SALES_NOT_ENABLED"), true);
 });
+
+test("FUELOS_INSUFFICIENT_POINTS is mapped and known", () => {
+  assert.equal(errorMessage("FUELOS_INSUFFICIENT_POINTS"), "رصيد الزبون لا يكفي لهذه المكافأة");
+  assert.equal(isKnownError("FUELOS_INSUFFICIENT_POINTS"), true);
+});
