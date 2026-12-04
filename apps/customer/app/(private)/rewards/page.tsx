@@ -7,13 +7,16 @@
 // (offers.rule) still isn't built (docs/briefs/04g).
 import { formatDay, formatMoney, formatNumber } from "@fuelos/core";
 import { AlertBanner, StatusBadge, cx } from "@fuelos/ui";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { IconBox } from "@/components/IconBox";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Icon } from "@/components/Icon";
-import { offerBadge, offerStatus } from "@/lib/rewards-rules";
+import { endingSoon, sortOffers } from "@/lib/rewards-rules";
 import { loadRewards, type RewardsData } from "@/lib/rewards-data";
+import { useHere } from "@/lib/use-here";
+import { distanceKm, formatDistance } from "@/lib/distance";
 import { useCustomer } from "../customer-context";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary";
@@ -44,9 +47,27 @@ function RewardsTab() {
   const { userId } = useCustomer();
   const [load, setLoad] = useState<RLoad>({ status: "loading" });
   const [now] = useState(() => Date.now());
+  const { here, state: hereState, ask } = useHere();
 
   useEffect(() => {
-    loadRewards(userId).then((data) => setLoad({ status: "ready", data }), () => setLoad({ status: "error" }));
+    loadRewards(userId).then(
+      (data) => setLoad({ status: "ready", data }),
+      () => setLoad({ status: "error" }),
+    );
+  }, [userId]);
+
+  // Reload on page refocus
+  useEffect(() => {
+    const handler = () => {
+      if (document.visibilityState === "visible") {
+        loadRewards(userId).then(
+          (data) => setLoad({ status: "ready", data }),
+          () => {},
+        );
+      }
+    };
+    document.addEventListener("visibilitychange", handler);
+    return () => document.removeEventListener("visibilitychange", handler);
   }, [userId]);
 
   if (load.status === "loading") {
@@ -61,10 +82,13 @@ function RewardsTab() {
   }
   if (load.status === "error") return <AlertBanner tone="danger" title="تعذّر التحميل" />;
   const { data } = load;
+  // Derive sorted offers — re-computed whenever `here` changes (useHere triggers a re-render)
+  const displayedOffers = sortOffers(data.offers, here, now);
   const [primary, ...others] = data.balances;
 
   return (
     <>
+      {/* 1. Points cards */}
       {primary ? (
         <PointsCard balance={primary} />
       ) : (
@@ -80,43 +104,93 @@ function RewardsTab() {
       {others.length > 0 && (
         <ul className="flex flex-col gap-3">
           {others.map((b) => (
-            <li key={b.stationId} className="flex items-center gap-3 rounded-lg border border-border-default bg-surface-card p-3.5 shadow-card">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <p className="truncate text-body-strong-14 text-text-primary">{b.stationName}</p>
-                {b.pointValue !== null && (
-                  <p className="text-body-small-12 text-brand-action-700">≈ {formatMoney((b.pointsBalance * b.pointValue).toFixed(2), b.currency)}</p>
-                )}
-                {b.nextTier && (
-                  <p className="text-body-small-12 text-text-secondary">باقي {formatNumber(b.nextTier.pointsNeeded, 0)} نقطة لـ«{b.nextTier.title}»</p>
-                )}
+            <li key={b.stationId} className="flex flex-col gap-2 rounded-lg border border-border-default bg-surface-card p-3.5 shadow-card">
+              <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <p className="truncate text-body-strong-14 text-text-primary">{b.stationName}</p>
+                  {b.pointValue !== null && (
+                    <p className="text-body-small-12 text-brand-action-700">≈ {formatMoney((b.pointsBalance * b.pointValue).toFixed(2), b.currency)}</p>
+                  )}
+                </div>
+                <p className="shrink-0 text-number-m-18 text-text-primary">
+                  {formatNumber(b.pointsBalance, 0)} <span className="text-body-small-12 text-text-secondary">نقطة</span>
+                </p>
               </div>
-              <p className="shrink-0 text-number-m-18 text-text-primary">
-                {formatNumber(b.pointsBalance, 0)} <span className="text-body-small-12 text-text-secondary">نقطة</span>
-              </p>
+              {b.rewards.length > 0 ? (
+                <ul className="flex flex-col gap-1.5 border-t border-border-default pt-2">
+                  {b.rewards.map((r) => (
+                    <li key={r.id} className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-body-regular-14 text-text-primary">{r.title}</p>
+                        <p className="text-body-small-12 text-text-secondary">{formatNumber(r.pointsRequired, 0)} نقطة</p>
+                      </div>
+                      {r.ready ? (
+                        <StatusBadge tone="success">جاهزة للصرف</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="neutral">باقي {formatNumber(r.pointsLeft, 0)} نقطة</StatusBadge>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : b.nextTier ? (
+                <p className="text-body-small-12 text-text-secondary border-t border-border-default pt-2">باقي {formatNumber(b.nextTier.pointsNeeded, 0)} نقطة لـ«{b.nextTier.title}»</p>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
 
-      <h2 className="text-heading-h3-16 text-text-primary">عروض المحطات</h2>
-      {data.offers.length === 0 ? (
+      {/* 2. Station offers */}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-heading-h3-16 text-text-primary">عروض المحطات</h2>
+        <button
+          type="button"
+          onClick={ask}
+          disabled={hereState === "asking"}
+          className={cx(
+            "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-label-12 transition-colors motion-reduce:transition-none",
+            hereState === "ok"
+              ? "border-brand-primary bg-brand-primary/10 text-brand-primary"
+              : "border-border-default bg-surface-card text-text-secondary hover:border-brand-primary hover:text-brand-primary",
+            hereState === "asking" && "opacity-60",
+            FOCUS,
+          )}
+        >
+          <Icon name="pin" size={14} />
+          الأقرب إليّ
+        </button>
+      </div>
+
+      {displayedOffers.length === 0 ? (
         <p className="rounded-[18px] border border-border-default bg-surface-card p-6 text-center text-body-regular-14 text-text-secondary shadow-card">لا توجد عروض حالياً.</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {data.offers.map((o) => {
-            const status = offerStatus(o.startsAt, o.endsAt, now);
-            const badge = offerBadge(status);
-            const active = status === "active";
+          {displayedOffers.map((o) => {
+            const soon = endingSoon(o.endsAt, now);
+            const dist = here && o.lat !== null && o.lng !== null
+              ? formatDistance(distanceKm(here, { lat: o.lat, lng: o.lng }))
+              : null;
             return (
-              <li key={o.id} className="flex items-start gap-3 rounded-lg border border-border-default bg-surface-card p-3.5 shadow-card">
-                <span className={cx("shrink-0", !active && "opacity-60")}>
-                  <IconBox icon="tag" tone={active ? "warning" : "neutral"} />
+              <li key={o.key} className="flex items-start gap-3 rounded-lg border border-border-default bg-surface-card p-3.5 shadow-card">
+                <span className="shrink-0">
+                  <IconBox icon="tag" tone="warning" />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <p className="text-body-strong-14 text-text-primary">{o.title}</p>
+                  {o.description && (
+                    <p className="text-body-regular-14 text-text-secondary">{o.description}</p>
+                  )}
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-body-small-12 text-text-secondary">{o.stationName} · ينتهي {formatDay(o.endsAt)}</span>
-                    <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+                    <Link href={`/station/${o.stationId}`} className={cx("text-body-small-12 text-brand-primary underline underline-offset-2", FOCUS)}>
+                      {o.stationName}
+                    </Link>
+                    {o.endsAt && (
+                      <span className="text-body-small-12 text-text-secondary">· ينتهي {formatDay(o.endsAt)}</span>
+                    )}
+                    {dist && (
+                      <span className="text-body-small-12 text-text-secondary">· {dist}</span>
+                    )}
+                    {soon && <StatusBadge tone="warning">ينتهي قريباً</StatusBadge>}
                   </div>
                   {o.code && <CodeChip code={o.code} />}
                 </div>
@@ -124,6 +198,25 @@ function RewardsTab() {
             );
           })}
         </ul>
+      )}
+
+      {/* 3. Redemption history */}
+      {data.redemptions.length > 0 && (
+        <>
+          <h2 className="text-heading-h3-16 text-text-primary">سجل الصرف</h2>
+          <ul className="flex flex-col gap-3">
+            {data.redemptions.map((r) => (
+              <li key={r.id} className="flex flex-col gap-1 rounded-lg border border-border-default bg-surface-card p-3.5 shadow-card">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-body-small-12 text-text-secondary">{formatDay(r.createdAt)} · {r.stationName}</p>
+                  <p className="shrink-0 text-body-small-12 text-text-secondary">{formatNumber(r.pointsSpent, 0)} نقطة</p>
+                </div>
+                <p className="text-body-strong-14 text-text-primary">{r.title}</p>
+                {r.couponCode && <CodeChip code={r.couponCode} />}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </>
   );
@@ -143,11 +236,29 @@ function PointsCard({ balance: b }: { balance: Balance }) {
         <span className="text-number-hero-44 text-brand-primary">{formatNumber(b.pointsBalance, 0)}</span>
         <span className="text-body-strong-14 text-text-secondary">نقطة</span>
       </p>
-      {b.nextTier && (
-        <>
-          <ProgressBar value={pct} tone="action" label={`باقي ${formatNumber(b.nextTier.pointsNeeded, 0)} نقطة لـ«${b.nextTier.title}»`} />
-          <p className="text-body-small-12 text-text-secondary">باقي {formatNumber(b.nextTier.pointsNeeded, 0)} نقطة لـ«{b.nextTier.title}»</p>
-        </>
+      {b.rewards.length > 0 ? (
+        <ul className="flex flex-col gap-2 border-t border-border-default pt-2">
+          {b.rewards.map((r) => (
+            <li key={r.id} className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-body-regular-14 text-text-primary">{r.title}</p>
+                <p className="text-body-small-12 text-text-secondary">{formatNumber(r.pointsRequired, 0)} نقطة</p>
+              </div>
+              {r.ready ? (
+                <StatusBadge tone="success">جاهزة للصرف</StatusBadge>
+              ) : (
+                <StatusBadge tone="neutral">باقي {formatNumber(r.pointsLeft, 0)} نقطة</StatusBadge>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        b.nextTier && (
+          <>
+            <ProgressBar value={pct} tone="action" label={`باقي ${formatNumber(b.nextTier.pointsNeeded, 0)} نقطة لـ«${b.nextTier.title}»`} />
+            <p className="text-body-small-12 text-text-secondary">باقي {formatNumber(b.nextTier.pointsNeeded, 0)} نقطة لـ«{b.nextTier.title}»</p>
+          </>
+        )
       )}
     </section>
   );
