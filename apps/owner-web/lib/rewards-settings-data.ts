@@ -65,8 +65,8 @@ export async function addRewardTier(stationId: string, pointsThreshold: number, 
   if (couponCode && couponCode.trim()) {
     const { error: codeError } = await supabase().from("reward_tier_codes").upsert({ tier_id: data.id, code: couponCode.trim() }).abortSignal(signal());
     if (codeError) {
-      const key = codeError.code && CODE_LOCAL[codeError.code] ? codeError.code : undefined;
-      return { ok: false, message: (key && CODE_LOCAL[key]) || messageOf(codeError) };
+      // Tier was already saved; the code can be fixed later via TierCodeRow. Return ok:true.
+      return { ok: true };
     }
   }
   return { ok: true };
