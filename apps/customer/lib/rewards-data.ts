@@ -36,6 +36,7 @@ export type { OfferItem, RewardView };
 
 export async function loadRewards(customerId: string | null): Promise<RewardsData> {
   const sb = supabase();
+  const nowIso = new Date().toISOString();
 
   // 1. First parallel fetch: loyalty_ledger, loadStations, legacy offers
   const [loyaltyRes, stationsResult, offersRes] = await Promise.all([
@@ -43,7 +44,7 @@ export async function loadRewards(customerId: string | null): Promise<RewardsDat
       ? sb.from("loyalty_ledger").select("station_id, points").eq("customer_id", customerId).abortSignal(signal())
       : Promise.resolve({ data: [], error: null }),
     loadStations(),
-    sb.from("offers").select("id, station_id, title, code, starts_at, ends_at").eq("is_active", true).order("ends_at", { ascending: false }).abortSignal(signal()),
+    sb.from("offers").select("id, station_id, title, code, starts_at, ends_at").eq("is_active", true).lte("starts_at", nowIso).gt("ends_at", nowIso).order("ends_at", { ascending: false }).abortSignal(signal()),
   ]);
   if (loyaltyRes.error) throw new Error(loyaltyRes.error.message);
   if (offersRes.error) throw new Error(offersRes.error.message);

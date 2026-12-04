@@ -298,6 +298,7 @@ export default function QuickFillPage() {
 
             {customer && ref?.stationId && (
               <RewardPanel
+                key={customer.customerId}
                 stationId={ref.stationId}
                 online={online}
                 customer={customer}
