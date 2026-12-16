@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
@@ -22,6 +23,7 @@ export default function AccountPage() {
     if (loggingOut) return;
     setLoggingOut(true);
     resetAnalytics();
+    Sentry.setUser(null);
     await supabase().auth.signOut();
     // Private layout's onAuthStateChange redirects to /login automatically.
   }

@@ -13,6 +13,7 @@
   "dependencies": {
     "@fuelos/core": "*",
     "@fuelos/ui": "*",
+    "@sentry/nextjs": "^11.27.0",
     "@supabase/supabase-js": "^2.117.2",
     "@types/qrcode": "^1.5.6",
     "leaflet": "^1.9.4",

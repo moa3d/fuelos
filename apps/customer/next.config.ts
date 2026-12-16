@@ -1,7 +1,7 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // workspace packages ship TypeScript source
   transpilePackages: ["@fuelos/ui", "@fuelos/core"],
   skipTrailingSlashRedirect: true,
   async rewrites() {
@@ -18,4 +18,11 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "fuelos",
+  project: "fuelos-customer",
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  tunnelRoute: "/monitoring",
+});

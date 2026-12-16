@@ -1,5 +1,6 @@
 "use client";
 // Everything behind sign-in (C3 onward): checks the session, then provides CustomerContext.
+import * as Sentry from "@sentry/nextjs";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BottomNav } from "@/components/BottomNav";
@@ -24,6 +25,7 @@ export default function PrivateLayout({ children }: { children: React.ReactNode 
           return;
         }
         identifyCustomer(a.userId);
+        Sentry.setUser({ id: a.userId });
         setState({ status: "ready", userId: a.userId, name: a.name });
       } else if (a.kind === "signed-out") {
         router.replace("/login");
