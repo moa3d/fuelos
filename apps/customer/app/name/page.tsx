@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/Icon";
+import { resetAnalytics, track } from "@/lib/analytics-client";
 import { customerAccess } from "@/lib/customer-access";
 import { nameError, needsName, normalizeName, safeNext } from "@/lib/name-rules";
 import { supabase } from "@/lib/supabase";
@@ -92,6 +93,7 @@ function NameForm() {
         setSaveError("تعذّر حفظ الاسم، حاول مرة أخرى");
         return;
       }
+      track("name_saved", { mode: mandatory ? "first" : "edit" });
       router.replace(next);
     } finally {
       inFlight.current = false;
@@ -100,6 +102,7 @@ function NameForm() {
   }
 
   async function handleSignOut() {
+    resetAnalytics();
     await supabase().auth.signOut();
     router.replace("/");
   }
@@ -126,14 +129,16 @@ function NameForm() {
         {saveError && <AlertBanner tone="danger" title={saveError} />}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-          <Input
-            label="الاسم"
-            autoComplete="name"
-            maxLength={60}
-            value={value}
-            onChange={(e) => { setValue(e.target.value); setSaveError(null); }}
-            error={error ?? undefined}
-          />
+          <div className="ph-no-capture">
+            <Input
+              label="الاسم"
+              autoComplete="name"
+              maxLength={60}
+              value={value}
+              onChange={(e) => { setValue(e.target.value); setSaveError(null); }}
+              error={error ?? undefined}
+            />
+          </div>
           <Button type="submit" variant="action" size="lg" block disabled={busy}>
             {busy ? "جارٍ الحفظ…" : submitLabel}
           </Button>

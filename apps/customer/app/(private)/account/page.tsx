@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { resetAnalytics } from "@/lib/analytics-client";
 import { avatarInitial, displayName } from "@/lib/account-rules";
 import { supabase } from "@/lib/supabase";
 import { useCustomer } from "../customer-context";
@@ -20,6 +21,7 @@ export default function AccountPage() {
   async function handleLogout() {
     if (loggingOut) return;
     setLoggingOut(true);
+    resetAnalytics();
     await supabase().auth.signOut();
     // Private layout's onAuthStateChange redirects to /login automatically.
   }
@@ -36,7 +38,7 @@ export default function AccountPage() {
       {/* Profile card — taps to edit name */}
       <Link
         href="/name?next=/account"
-        className={`flex min-h-[72px] items-center gap-4 rounded-[18px] border border-border-default bg-surface-card px-4 py-5 shadow-card transition-colors hover:bg-surface-muted motion-reduce:transition-none ${FOCUS}`}
+        className={`ph-no-capture flex min-h-[72px] items-center gap-4 rounded-[18px] border border-border-default bg-surface-card px-4 py-5 shadow-card transition-colors hover:bg-surface-muted motion-reduce:transition-none ${FOCUS}`}
       >
         <span
           aria-hidden="true"

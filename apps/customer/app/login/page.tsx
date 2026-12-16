@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Icon } from "@/components/Icon";
+import { track } from "@/lib/analytics-client";
 import { customerAccess, ensureCustomerRow } from "@/lib/customer-access";
 import { supabase } from "@/lib/supabase";
 
@@ -97,6 +98,7 @@ export default function LoginPage() {
         return;
       }
       if (data.user) await ensureCustomerRow(data.user.id);
+      track("signup_completed");
       router.replace("/");
     });
   };

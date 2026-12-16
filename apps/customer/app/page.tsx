@@ -8,6 +8,7 @@ import { AlertBanner, Button, StatusBadge, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { identifyCustomer, track } from "@/lib/analytics-client";
 import { needsName } from "@/lib/name-rules";
 import { AdBanner } from "@/components/AdBanner";
 import { BottomNav } from "@/components/BottomNav";
@@ -40,6 +41,7 @@ export default function HomePage() {
     customerAccess().then(
       (a) => {
         if (a.kind === "customer" && needsName(a.name)) { router.replace("/name"); return; }
+        if (a.kind === "customer") identifyCustomer(a.userId);
         setAccess(a);
       },
       () => setAccess({ kind: "error" }),
@@ -82,7 +84,7 @@ export default function HomePage() {
             <Icon name="pin" size={16} />
             الخريطة
           </Link>
-          <Button variant="secondary" className="min-h-11" onClick={askHere} disabled={hereState === "asking"} aria-busy={hereState === "asking"}>
+          <Button variant="secondary" className="min-h-11" onClick={() => { track("nearest_clicked"); askHere(); }} disabled={hereState === "asking"} aria-busy={hereState === "asking"}>
             <Icon name="pin" size={16} />
             الأقرب إليّ
           </Button>
@@ -92,7 +94,7 @@ export default function HomePage() {
       <AdBanner />
 
       <div className="flex flex-col gap-2">
-        <FuelChips items={[ALL_FUEL, ...products]} value={fuel} onChange={setFuel} label="الوقود" />
+        <FuelChips items={[ALL_FUEL, ...products]} value={fuel} onChange={(f) => { setFuel(f); track("fuel_filter_changed", { fuel: f }); }} label="الوقود" />
         <div role="group" aria-label="فلاتر إضافية" className="flex flex-wrap gap-2">
           <ToggleChip label="مفتوحة الآن" pressed={openOnly} onToggle={() => setOpenOnly((v) => !v)} />
           <ToggleChip label="المتوفر فقط" pressed={availableOnly} onToggle={() => setAvailableOnly((v) => !v)} />

@@ -10,6 +10,7 @@ import { AlertBanner, StatusBadge, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { track } from "@/lib/analytics-client";
 import { BottomNav } from "@/components/BottomNav";
 import { Icon } from "@/components/Icon";
 import { IconBox } from "@/components/IconBox";
@@ -40,7 +41,7 @@ export default function StationDetailPage() {
   useEffect(() => {
     let alive = true;
     loadStationDetail(params.id).then(
-      (data) => { if (alive) { setLoad(data ? { status: "ready", data } : { status: "empty" }); setNow(Date.now()); } },
+      (data) => { if (alive) { setLoad(data ? { status: "ready", data } : { status: "empty" }); setNow(Date.now()); if (data) track("station_opened", { station_id: params.id }); } },
       () => { if (alive) setLoad({ status: "error" }); },
     );
     return () => { alive = false; };
@@ -123,6 +124,7 @@ export default function StationDetailPage() {
 
               {directionsHref && (
                 <a href={directionsHref} target="_blank" rel="noreferrer"
+                  onClick={() => track("directions_clicked", { station_id: params.id })}
                   className={cx("inline-flex h-14 w-full items-center justify-center gap-2 rounded-md bg-brand-action text-button-large-18 text-brand-on-action transition-colors hover:bg-brand-action-700 hover:text-white motion-reduce:transition-none", focusOnDark)}>
                   <Icon name="pin" size={20} />
                   الاتجاهات

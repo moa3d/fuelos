@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BottomNav } from "@/components/BottomNav";
+import { identifyCustomer } from "@/lib/analytics-client";
 import { customerAccess } from "@/lib/customer-access";
 import { needsName } from "@/lib/name-rules";
 import { supabase } from "@/lib/supabase";
@@ -22,6 +23,7 @@ export default function PrivateLayout({ children }: { children: React.ReactNode 
           router.replace("/name?next=" + encodeURIComponent(pathname));
           return;
         }
+        identifyCustomer(a.userId);
         setState({ status: "ready", userId: a.userId, name: a.name });
       } else if (a.kind === "signed-out") {
         router.replace("/login");

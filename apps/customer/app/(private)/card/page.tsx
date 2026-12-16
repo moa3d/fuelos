@@ -7,6 +7,7 @@ import { AlertBanner, Button, cx } from "@fuelos/ui";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Icon } from "@/components/Icon";
+import { track } from "@/lib/analytics-client";
 import { groupedCode, loadMyCard, type MyCard } from "@/lib/card-data";
 import { disableCustomerPush, enableCustomerPush, getPushStatus, type PushStatus } from "@/lib/push-subscription";
 import { useCustomer } from "../customer-context";
@@ -28,7 +29,7 @@ export default function CardPage() {
 
   useEffect(() => {
     let alive = true;
-    loadMyCard(userId).then((data) => { if (alive) setLoad({ status: "ready", data }); }, () => { if (alive) setLoad({ status: "error" }); });
+    loadMyCard(userId).then((data) => { if (alive) { setLoad({ status: "ready", data }); track("card_shown"); } }, () => { if (alive) setLoad({ status: "error" }); });
     return () => { alive = false; };
   }, [userId]);
 
@@ -77,7 +78,7 @@ export default function CardPage() {
 
       {load.status === "ready" && (
         <>
-          <div className="flex flex-col items-center gap-4 rounded-xl bg-brand-dark p-5 text-text-on-dark shadow-raised">
+          <div className="ph-no-capture flex flex-col items-center gap-4 rounded-xl bg-brand-dark p-5 text-text-on-dark shadow-raised">
             <div className="flex w-full items-center gap-2">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-brand-action">
                 <Icon name="fuel" size={18} className="text-brand-dark" />
