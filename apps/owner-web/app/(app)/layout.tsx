@@ -1,6 +1,7 @@
 "use client";
 // Everything behind the office login: checks the session and the office role, then draws the desktop shell
 // (1440 wide design: 256px dark sidebar on the right, content with 32px padding).
+import * as Sentry from "@sentry/nextjs";
 import { AlertBanner, Button, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -50,6 +51,10 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
       let saved: string | null = null;
       try { saved = localStorage.getItem(STATION_KEY); } catch { /* storage blocked */ }
       const stationId = access.memberships.some((m) => m.stationId === saved) ? saved! : access.memberships[0].stationId;
+      const role = access.memberships.find((m) => m.stationId === stationId)?.role ?? access.memberships[0].role;
+      Sentry.setUser({ id: access.userId });
+      Sentry.setTag("role", role);
+      Sentry.setTag("station_id", stationId);
       setState({ status: "ready", userId: access.userId, memberships: access.memberships, stationId });
     } else if (access.kind === "error") {
       setState({ status: "error" });
@@ -146,6 +151,7 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
       setState({ ...state, stationId });
     },
     signOut: async () => {
+      Sentry.setUser(null);
       await supabase().auth.signOut({ scope: "local" });
       router.replace("/login");
     },
