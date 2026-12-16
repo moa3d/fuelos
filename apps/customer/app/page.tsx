@@ -127,7 +127,7 @@ export default function HomePage() {
         </>
       )}
 
-      {signedIn && <BottomNav />}
+      <BottomNav signedIn={signedIn} />
     </div>
   );
 }

@@ -1,44 +1,55 @@
 "use client";
-// Bottom tab bar for a signed-in customer — every (private) page (app/(private)/layout.tsx), plus C1 and C2
-// when customerAccess() says "customer" (a guest keeps the plain "تسجيل الدخول" header instead).
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Icon, type IconName } from "./Icon";
+import { NAV_TABS, activeTab, tabHref } from "@/lib/nav-rules";
+import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
 
-const ITEMS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "الرئيسية", icon: "home" },
-  { href: "/invoices", label: "فواتيري", icon: "receipt" },
-  { href: "/card", label: "بطاقتي", icon: "qr" },
-  { href: "/rewards", label: "المكافآت", icon: "gift" },
-  { href: "/complaints", label: "الشكاوى", icon: "message" },
-  { href: "/vehicles", label: "سياراتي", icon: "car" },
-];
+type Props = { signedIn?: boolean };
 
-function isActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-export function BottomNav() {
+export function BottomNav({ signedIn = false }: Props) {
   const pathname = usePathname();
+  const current = activeTab(pathname);
   return (
-    <nav aria-label="أقسام التطبيق" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-default bg-surface-card">
-      <div className="mx-auto flex max-w-[480px] items-stretch justify-between px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+6px)]">
-        {ITEMS.map((item) => {
-          const active = isActive(pathname, item.href);
+    <nav
+      aria-label="أقسام التطبيق"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border-default bg-surface-card"
+    >
+      <div className="mx-auto flex max-w-[480px] items-end justify-between px-1 pb-[calc(env(safe-area-inset-bottom)+6px)]">
+        {NAV_TABS.map((tab) => {
+          const href = tabHref(tab.key, signedIn);
+          const active = current === tab.key;
+          const isCard = tab.key === "card";
+
+          if (isCard) {
+            return (
+              <Link
+                key={tab.key}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className="relative -top-4 flex flex-col items-center gap-0.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-primary"
+              >
+                <span className="flex h-[58px] w-[58px] items-center justify-center rounded-full bg-brand-primary shadow-lg">
+                  <Icon name={tab.icon as IconName} size={28} className="text-white" />
+                </span>
+                <span className="text-label-11 text-brand-primary">{tab.label}</span>
+              </Link>
+            );
+          }
+
           return (
             <Link
-              key={item.href}
-              href={item.href}
+              key={tab.key}
+              href={href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-label-11 transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary ${active ? "text-brand-primary" : "text-text-secondary"}`}
+              className={`flex min-h-[52px] flex-1 flex-col items-center justify-end gap-0.5 pb-1 text-label-11 transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary ${active ? "text-brand-primary" : "text-text-secondary"}`}
             >
               <span
                 className={`flex h-7 w-11 items-center justify-center rounded-full ${active ? "bg-brand-primary-50" : ""}`}
               >
-                <Icon name={item.icon} size={20} />
+                <Icon name={tab.icon as IconName} size={20} />
               </span>
-              <span>{item.label}</span>
+              <span>{tab.label}</span>
             </Link>
           );
         })}
