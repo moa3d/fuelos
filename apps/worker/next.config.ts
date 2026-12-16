@@ -1,3 +1,4 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import withSerwistInit from "@serwist/next";
 import type { NextConfig } from "next";
 import { spawnSync } from "node:child_process";
@@ -21,4 +22,11 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@fuelos/ui", "@fuelos/core"],
 };
 
-export default withSerwist(nextConfig);
+export default withSentryConfig(withSerwist(nextConfig), {
+  org: "fuelos",
+  project: "fuelos-worker",
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  tunnelRoute: "/monitoring",
+});

@@ -1,5 +1,6 @@
 "use client";
 // L2 — دخول العامل (PIN). Matches design/screens/L2.png.
+import * as Sentry from "@sentry/nextjs";
 import { LOGIN_NETWORK_MESSAGE, loginErrorMessage } from "@fuelos/core";
 import { AlertBanner, Button, cx } from "@fuelos/ui";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
@@ -95,6 +96,9 @@ export default function PinLoginPage() {
       }
       const member = state.status === "ready" ? state.roster.members.find((m) => m.user_id === user_id) : undefined;
       await db.member.put({ key: "current", userId: user_id, stationId: station_id, displayName: member?.display_name ?? "" });
+      Sentry.setUser({ id: user_id });
+      Sentry.setTag("station_id", station_id);
+      if (member?.role) Sentry.setTag("role", member.role);
       router.replace("/shift/start");
     } catch (e) {
       setMessage(e instanceof NetworkError ? LOGIN_NETWORK_MESSAGE : loginErrorMessage(undefined));
