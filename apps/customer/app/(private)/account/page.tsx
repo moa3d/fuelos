@@ -33,15 +33,18 @@ export default function AccountPage() {
     <div className="mx-auto flex max-w-[480px] flex-col gap-4 p-4 pb-10">
       <h1 className="text-heading-h1-24 text-text-primary">حسابي</h1>
 
-      {/* Profile card */}
-      <section className="flex items-center gap-4 rounded-[18px] border border-border-default bg-surface-card px-4 py-5 shadow-card">
+      {/* Profile card — taps to edit name */}
+      <Link
+        href="/name?next=/account"
+        className={`flex min-h-[72px] items-center gap-4 rounded-[18px] border border-border-default bg-surface-card px-4 py-5 shadow-card transition-colors hover:bg-surface-muted motion-reduce:transition-none ${FOCUS}`}
+      >
         <span
           aria-hidden="true"
           className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-brand-primary text-heading-h2-20 font-bold text-white"
         >
           {initial}
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="truncate text-heading-h3-16 text-text-primary">{label}</p>
           {email && (
             <p className="truncate text-body-small-12 text-text-secondary" dir="ltr">
@@ -49,7 +52,8 @@ export default function AccountPage() {
             </p>
           )}
         </div>
-      </section>
+        <span className="shrink-0 text-body-small-12 text-brand-primary">تعديل</span>
+      </Link>
 
       {/* Nav cards */}
       <nav className="flex flex-col divide-y divide-border-default overflow-hidden rounded-[18px] border border-border-default bg-surface-card shadow-card">

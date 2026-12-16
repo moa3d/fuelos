@@ -7,6 +7,8 @@ import { formatMoney, openBadge } from "@fuelos/core";
 import { AlertBanner, Button, StatusBadge, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { needsName } from "@/lib/name-rules";
 import { AdBanner } from "@/components/AdBanner";
 import { BottomNav } from "@/components/BottomNav";
 import { FuelChips } from "@/components/FuelChips";
@@ -25,6 +27,7 @@ type Load = { status: "loading" } | { status: "error" } | { status: "ready"; dat
 const ALL_FUEL = "الكل";
 
 export default function HomePage() {
+  const router = useRouter();
   const [access, setAccess] = useState<CustomerAccess>();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [tick, setTick] = useState(0);
@@ -34,8 +37,14 @@ export default function HomePage() {
   const { here, state: hereState, ask: askHere } = useHere();
 
   useEffect(() => {
-    customerAccess().then(setAccess, () => setAccess({ kind: "error" }));
-  }, [tick]);
+    customerAccess().then(
+      (a) => {
+        if (a.kind === "customer" && needsName(a.name)) { router.replace("/name"); return; }
+        setAccess(a);
+      },
+      () => setAccess({ kind: "error" }),
+    );
+  }, [tick, router]);
 
   useEffect(() => {
     let alive = true;
