@@ -5,6 +5,7 @@ import { formatDay, formatTime } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge } from "@fuelos/ui";
 import { Fragment, useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { track } from "@/lib/analytics-client";
 import { complaintBadge, KIND_LABEL, timelineStep, type ComplaintKind } from "@/lib/complaint-rules";
 import {
   fileComplaint, loadComplaintMessages, loadComplaints, loadStationOptions, replyToComplaint,
@@ -211,6 +212,7 @@ function NewComplaintModal({ onClose, onDone }: { onClose: () => void; onDone: (
     const res = await fileComplaint(userId, stationId, kind, subject.trim()).catch(() => ({ ok: false as const, message: "لا يوجد اتصال بالخادم" }));
     setBusy(false);
     if (!res.ok) return setError(res.message);
+    track("complaint_sent", { station_id: stationId });
     onDone();
   }
 

@@ -14,6 +14,7 @@ import { IconBox } from "@/components/IconBox";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Icon } from "@/components/Icon";
 import { endingSoon, sortOffers } from "@/lib/rewards-rules";
+import { track } from "@/lib/analytics-client";
 import { loadRewards, type RewardsData } from "@/lib/rewards-data";
 import { useHere } from "@/lib/use-here";
 import { distanceKm, formatDistance } from "@/lib/distance";
@@ -50,6 +51,7 @@ function RewardsTab() {
   const { here, state: hereState, ask } = useHere();
 
   useEffect(() => {
+    track("rewards_opened");
     loadRewards(userId).then(
       (data) => setLoad({ status: "ready", data }),
       () => setLoad({ status: "error" }),
