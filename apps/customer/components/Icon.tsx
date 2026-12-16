@@ -69,6 +69,7 @@ export const ICON_PATHS = {
   pin: ["M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z", "M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"],
   "chevron-left": ["M15 18l-6-6 6-6"],
   check: ["M20 6 9 17l-5-5"],
+  user: ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"],
   // No "warning" path exists in the source; the plugin's "alert" triangle is the warning icon.
   warning: [
     "M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z",

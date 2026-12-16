@@ -80,7 +80,7 @@ export default function StationDetailPage() {
   const directionsHref = data ? mapUrl(data.lat, data.lng) : null;
 
   return (
-    <div className={signedIn ? "pb-24" : "pb-10"}>
+    <div className="pb-32">
       <section className="bg-brand-dark text-text-on-dark">
         <div className="mx-auto flex max-w-[480px] flex-col gap-4 px-4 pt-4 pb-6">
           <button type="button" onClick={() => router.back()}
@@ -214,7 +214,7 @@ export default function StationDetailPage() {
         )}
       </main>
 
-      {signedIn && <BottomNav />}
+      <BottomNav signedIn={signedIn} />
     </div>
   );
 }

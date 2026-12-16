@@ -3,7 +3,7 @@
 // pattern as the old public_station_prices view it replaces (see docs/briefs for the station-live-status
 // plan). Shows every active station's live open/crowd status, prices and availability, with fuel/open/
 // available filters and an optional "nearest first" sort once the visitor shares their location.
-import { formatMoney, openBadge, crowdBadge } from "@fuelos/core";
+import { formatMoney, openBadge } from "@fuelos/core";
 import { AlertBanner, Button, StatusBadge, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -11,14 +11,13 @@ import { AdBanner } from "@/components/AdBanner";
 import { BottomNav } from "@/components/BottomNav";
 import { FuelChips } from "@/components/FuelChips";
 import { Icon } from "@/components/Icon";
-import { StationCard, type StationPriceRow } from "@/components/StationCard";
+import { StationTile, type TileRow } from "@/components/StationTile";
 import { customerAccess, type CustomerAccess } from "@/lib/customer-access";
-import { availabilityBadge, currencyLabel, mapUrl } from "@/lib/prices-rules";
+import { currencyLabel } from "@/lib/prices-rules";
 import { distanceKm, formatDistance } from "@/lib/distance";
 import { filterStations, fuelNames, sortStations, type DirectoryStation } from "@/lib/stations-rules";
 import { loadStations, type StationsData } from "@/lib/stations-data";
-import { supabase } from "@/lib/supabase";
-import { timeAgo } from "@/lib/time-ago";
+import { fuelColor, shortFuelLabel, tileMetaLine, tilePriceState } from "@/lib/tile-rules";
 import { useHere } from "@/lib/use-here";
 
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; data: StationsData };
@@ -32,7 +31,6 @@ export default function HomePage() {
   const [fuel, setFuel] = useState(ALL_FUEL);
   const [openOnly, setOpenOnly] = useState(false);
   const [availableOnly, setAvailableOnly] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
   const { here, state: hereState, ask: askHere } = useHere();
 
   useEffect(() => {
@@ -42,7 +40,7 @@ export default function HomePage() {
   useEffect(() => {
     let alive = true;
     loadStations().then(
-      (data) => { if (alive) { setLoad({ status: "ready", data }); setNow(Date.now()); } },
+      (data) => { if (alive) setLoad({ status: "ready", data }); },
       () => { if (alive) setLoad({ status: "error" }); },
     );
     return () => { alive = false; };
@@ -62,24 +60,10 @@ export default function HomePage() {
   const filtersActive = fuel !== ALL_FUEL || openOnly || availableOnly;
 
   return (
-    <div className={`mx-auto flex max-w-[480px] flex-col gap-6 p-4 ${signedIn ? "pb-24" : "pb-10"}`}>
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-heading-h1-24 text-text-primary">{signedIn ? `مرحباً${access.name ? "، " + access.name : ""}` : "أسعار المحطات"}</h1>
-          <p className="text-body-small-12 text-text-secondary">{signedIn ? "تصفّح المحطات القريبة وأسعارها" : "تصفّح دون حساب، أو سجّل الدخول لمزيد"}</p>
-        </div>
-        {signedIn ? (
-          <button type="button" onClick={() => supabase().auth.signOut().then(() => setTick((t) => t + 1))}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-body-strong-14 text-brand-action-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary">
-            <Icon name="logout" size={18} />
-            خروج
-          </button>
-        ) : (
-          <Link href="/login"
-            className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-brand-action px-4 text-body-strong-14 text-brand-on-action transition-colors hover:bg-brand-action-700 hover:text-white motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary">
-            تسجيل الدخول
-          </Link>
-        )}
+    <div className="mx-auto flex max-w-[480px] flex-col gap-6 p-4 pb-32">
+      <header>
+        <h1 className="text-heading-h1-24 text-text-primary">{signedIn ? `مرحباً${access.name ? "، " + access.name : ""}` : "أسعار المحطات"}</h1>
+        <p className="text-body-small-12 text-text-secondary">{signedIn ? "تصفّح المحطات القريبة وأسعارها" : "تصفّح دون حساب، أو سجّل الدخول لمزيد"}</p>
       </header>
 
       <div className="flex items-center justify-between gap-3">
@@ -122,61 +106,49 @@ export default function HomePage() {
         </p>
       )}
 
-      <ul className="flex flex-col gap-3">
-        {shown.map((s) => (
-          <li key={s.stationId}>
-            <StationCard {...stationCardProps(s, hereState === "ok" ? here : null, now)} />
-          </li>
-        ))}
-      </ul>
+      {load.status === "ready" && shown.length > 0 && (
+        <>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-heading-h3-16 text-text-primary">المحطات</h2>
+            <span className="text-body-small-12 text-text-secondary">
+              الأسعار بـ {currencyLabel("SYP")} لكل لتر
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {shown.map((s) => {
+              const dist = hereState === "ok" && here !== null && s.lat !== null && s.lng !== null
+                ? formatDistance(distanceKm(here, { lat: s.lat, lng: s.lng }))
+                : undefined;
+              return (
+                <StationTile key={s.stationId} {...stationTileProps(s, dist)} />
+              );
+            })}
+          </div>
+        </>
+      )}
 
-      {signedIn && <BottomNav />}
+      <BottomNav signedIn={signedIn} />
     </div>
   );
 }
 
-function stationCardProps(s: DirectoryStation, here: { lat: number; lng: number } | null, now: number) {
-  const prices: StationPriceRow[] = s.products.map((p) => {
-    const badge = p.availability ? availabilityBadge(p.availability) : undefined;
-    return {
-      id: p.productId,
-      fuel: p.name,
-      price: p.price !== null ? formatMoney(p.price, currencyLabel("SYP")) : null,
-      badge: badge ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : undefined,
-    };
-  });
-
+function stationTileProps(s: DirectoryStation, distance: string | undefined) {
   const open = openBadge(s.isOpen);
-  const crowd = s.crowd !== null ? crowdBadge(s.crowd) : null;
-  const badges = (
-    <span className="flex items-center gap-1.5">
-      <StatusBadge tone={open.tone}>{open.label}</StatusBadge>
-      {crowd && <StatusBadge tone={crowd.tone}>{crowd.label}</StatusBadge>}
-      {s.offer && <StatusBadge tone="primary">عرض جديد</StatusBadge>}
-    </span>
-  );
-
-  const distance = here !== null && s.lat !== null && s.lng !== null
-    ? formatDistance(distanceKm(here, { lat: s.lat, lng: s.lng }))
-    : undefined;
-
-  const timestamps = [
-    s.openSetAt, s.crowdSetAt,
-    ...s.products.flatMap((p) => [p.priceUpdatedAt, p.availabilityUpdatedAt]),
-  ].filter((t): t is string => t !== null);
-  const newest = timestamps.length > 0
-    ? timestamps.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a))
-    : null;
-
+  const rows: TileRow[] = s.products.map((p) => ({
+    id: p.productId,
+    label: shortFuelLabel(p.name),
+    color: fuelColor(p.name),
+    state: tilePriceState({ price: p.price, availability: p.availability }),
+    price: p.price !== null ? formatMoney(p.price, "") : null,
+  }));
   return {
     name: s.name,
     href: `/station/${s.stationId}`,
-    city: s.city ?? undefined,
-    mapHref: mapUrl(s.lat, s.lng) ?? undefined,
-    badges,
-    distance,
-    prices,
-    updated: newest ? `آخر تحديث ${timeAgo(newest, now)} · من إدارة المحطة` : undefined,
+    open: <StatusBadge tone={open.tone}>{open.label}</StatusBadge>,
+    closed: s.isOpen === false,
+    meta: tileMetaLine(distance, s.crowd),
+    offer: s.offer !== null,
+    rows,
   };
 }
 
@@ -211,13 +183,12 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 
 function Skeleton() {
   return (
-    <div aria-busy className="flex flex-col gap-3">
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="flex flex-col gap-3 rounded-[18px] border border-border-default bg-surface-card p-4 shadow-card">
-          <span className="h-4 w-36 motion-safe:animate-pulse rounded-full bg-surface-muted" />
-          <span className="h-11 motion-safe:animate-pulse rounded-md bg-surface-muted" />
-          <span className="h-11 motion-safe:animate-pulse rounded-md bg-surface-muted" />
-          <span className="h-3 w-48 motion-safe:animate-pulse rounded-full bg-surface-muted" />
+    <div aria-busy className="grid grid-cols-2 gap-3">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="flex min-h-[180px] flex-col gap-2 rounded-[20px] border border-border-default bg-surface-card p-3 shadow-card">
+          <span className="h-4 w-14 motion-safe:animate-pulse rounded-full bg-surface-muted" />
+          <span className="h-4 w-20 motion-safe:animate-pulse rounded-full bg-surface-muted" />
+          <span className="mt-auto h-24 motion-safe:animate-pulse rounded-md bg-surface-muted" />
         </div>
       ))}
     </div>

@@ -28,7 +28,7 @@ export default function AdsPage() {
   const signedIn = access?.kind === "customer";
 
   return (
-    <div className={`mx-auto flex max-w-[480px] flex-col gap-4 p-4 ${signedIn ? "pb-24" : "pb-10"}`}>
+    <div className="mx-auto flex max-w-[480px] flex-col gap-4 p-4 pb-32">
       <PageHeader title="الإعلانات" back={{ label: "رجوع", onBack: () => router.back() }} />
 
       {load.status === "loading" && (
@@ -47,7 +47,7 @@ export default function AdsPage() {
         </ul>
       )}
 
-      {signedIn && <BottomNav />}
+      <BottomNav signedIn={signedIn} />
     </div>
   );
 }

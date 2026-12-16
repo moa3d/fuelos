@@ -33,8 +33,8 @@ export default function PrivateLayout({ children }: { children: React.ReactNode 
   }
   return (
     <CustomerContext.Provider value={{ userId: state.userId, name: state.name }}>
-      <div className="pb-24">{children}</div>
-      <BottomNav />
+      <div className="pb-32">{children}</div>
+      <BottomNav signedIn />
     </CustomerContext.Provider>
   );
 }
