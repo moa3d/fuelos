@@ -1,5 +1,6 @@
 "use client";
 // Everything behind the admin login: checks the session and platform-staff role, then draws the shell.
+import * as Sentry from "@sentry/nextjs";
 import { cx } from "@fuelos/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -31,7 +32,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     adminAccess().then((a) => {
-      if (a.kind === "admin") setState({ status: "ready", userId: a.userId, role: a.role });
+      if (a.kind === "admin") {
+        Sentry.setUser({ id: a.userId });
+        setState({ status: "ready", userId: a.userId, role: a.role });
+      }
       else if (a.kind === "error") setState({ status: "error" });
       else router.replace("/login");
     }, () => setState({ status: "error" }));
@@ -58,6 +62,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   async function signOut() {
+    Sentry.setUser(null);
     await supabase().auth.signOut({ scope: "local" });
     router.replace("/login");
   }
