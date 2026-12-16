@@ -12,7 +12,13 @@ const cairo = Cairo({
 export const metadata: Metadata = {
   title: "FuelOS Admin",
   description: "لوحة أدمن المنصة: صحة الشبكة، الاشتراكات، الصلاحيات والدعم",
-  icons: { icon: "/icon.png" },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/apple-icon.png",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
