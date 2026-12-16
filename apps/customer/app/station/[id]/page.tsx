@@ -16,9 +16,11 @@ import { IconBox } from "@/components/IconBox";
 import { customerAccess, type CustomerAccess } from "@/lib/customer-access";
 import { loadStationDetail } from "@/lib/prices-data";
 import { availabilityBadge, mapUrl, type Station } from "@/lib/prices-rules";
+import { loadStationRewards } from "@/lib/station-rewards-data";
 import { loadStations } from "@/lib/stations-data";
 import type { StationOffer } from "@/lib/stations-rules";
 import { timeAgo } from "@/lib/time-ago";
+import type { Reward } from "@/lib/rewards-rules";
 
 type Load = { status: "loading" } | { status: "error" } | { status: "empty" } | { status: "ready"; data: Station };
 
@@ -29,6 +31,7 @@ export default function StationDetailPage() {
   const [access, setAccess] = useState<CustomerAccess>();
   const [now, setNow] = useState(() => Date.now());
   const [statusView, setStatusView] = useState<{ isOpen: boolean | null; crowd: CrowdLevel | null; offer: StationOffer | null } | null | undefined>(undefined);
+  const [rewards, setRewards] = useState<Reward[]>([]);
 
   useEffect(() => {
     customerAccess().then(setAccess, () => setAccess({ kind: "error" }));
@@ -56,6 +59,15 @@ export default function StationDetailPage() {
         }
       },
       () => { /* non-fatal: leave statusView as undefined, no badges shown */ },
+    );
+    return () => { alive = false; };
+  }, [params.id]);
+
+  useEffect(() => {
+    let alive = true;
+    loadStationRewards(params.id).then(
+      (r) => { if (alive) setRewards(r); },
+      () => { /* non-fatal: page works without rewards */ },
     );
     return () => { alive = false; };
   }, [params.id]);
@@ -183,6 +195,21 @@ export default function StationDetailPage() {
                 ينتهي: {new Date(statusView.offer.endsAt).toLocaleDateString("ar-SY", { day: "numeric", month: "long" })}
               </p>
             )}
+          </section>
+        )}
+        {rewards.length > 0 && (
+          <section className="rounded-[18px] border border-border-default bg-surface-card px-4 py-3.5 shadow-card">
+            <h2 className="text-heading-h3-16 text-text-primary">المكافآت</h2>
+            <ul className="mt-2 flex flex-col divide-y divide-border-default">
+              {rewards.map((r) => (
+                <li key={r.id} className="py-2.5 text-body-regular-14 text-text-primary">
+                  {r.title} — {r.pointsRequired} نقطة
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-body-small-12 text-text-secondary">
+              تُجمع النقاط بتعبئة الوقود وتُصرف عند عامل المحطة
+            </p>
           </section>
         )}
       </main>

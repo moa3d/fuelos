@@ -23,9 +23,11 @@ import {
 } from "@/lib/settings-rules";
 import dynamic from "next/dynamic";
 import {
-  addRewardTier, loadLocation, loadRewardsSettings, setOfferCode, setPointValue, setTierActive, updateLocation,
+  addRewardTier, loadLocation, loadRewardsSettings, setOfferCode, setPointValue, setTierActive, setTierCode, updateLocation,
   type Location, type RewardsSettings,
 } from "@/lib/rewards-settings-data";
+import { normalizeCoupon, isValidCoupon } from "@/lib/coupon-rules";
+import { RedemptionsLog } from "./redemptions-log";
 import { timeAgo } from "@/lib/time-ago";
 import {
   disableOwnerPush, enableOwnerPush, getPushStatus, type PushStatus,
@@ -941,6 +943,7 @@ function RewardsTab({ stationId, canManage, currency }: { stationId: string; can
   const [pointValue, setPointValueInput] = useState("");
   const [tierPoints, setTierPoints] = useState("");
   const [tierTitle, setTierTitle] = useState("");
+  const [couponCode, setCouponCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string>();
 
@@ -958,6 +961,9 @@ function RewardsTab({ stationId, canManage, currency }: { stationId: string; can
   }
 
   if (!data) return <span className="block h-64 animate-pulse rounded-lg bg-surface-muted" />;
+
+  const normalizedCoupon = normalizeCoupon(couponCode);
+  const couponInvalid = couponCode.trim() !== "" && !isValidCoupon(normalizedCoupon);
 
   return (
     <div className="flex flex-col gap-6">
@@ -980,14 +986,20 @@ function RewardsTab({ stationId, canManage, currency }: { stationId: string; can
         {msg && <AlertBanner tone="danger" title={msg} />}
         <ul className="flex flex-col divide-y divide-border-default">
           {data.tiers.map((t) => (
-            <li key={t.id} className="flex items-center justify-between gap-2 py-2.5 text-body-regular-14">
-              <span>{t.title} — {t.pointsThreshold} نقطة</span>
-              {canManage && (
-                <Button variant="ghost" size="md" disabled={busy} onClick={() => run(() => setTierActive(t.id, !t.isActive))}>
-                  {t.isActive ? "إخفاء" : "إظهار"}
-                </Button>
-              )}
-              {!canManage && <StatusBadge tone={t.isActive ? "success" : "neutral"}>{t.isActive ? "ظاهرة" : "مخفية"}</StatusBadge>}
+            <li key={t.id} className="flex flex-col gap-2 py-3">
+              <div className="flex items-center justify-between gap-2 text-body-regular-14">
+                <span className="flex items-center gap-2">
+                  {t.title} — {t.pointsThreshold} نقطة
+                  {t.couponCode && <StatusBadge tone="info">كود</StatusBadge>}
+                </span>
+                {canManage && (
+                  <Button variant="ghost" size="md" disabled={busy} onClick={() => run(() => setTierActive(t.id, !t.isActive))}>
+                    {t.isActive ? "إخفاء" : "إظهار"}
+                  </Button>
+                )}
+                {!canManage && <StatusBadge tone={t.isActive ? "success" : "neutral"}>{t.isActive ? "ظاهرة" : "مخفية"}</StatusBadge>}
+              </div>
+              <TierCodeRow tier={t} canManage={canManage} onChanged={refresh} />
             </li>
           ))}
           {data.tiers.length === 0 && <p className="py-2 text-body-regular-14 text-text-secondary">لا توجد درجات بعد.</p>}
@@ -996,8 +1008,9 @@ function RewardsTab({ stationId, canManage, currency }: { stationId: string; can
           <div className="flex flex-wrap items-end gap-2">
             <Input label="عدد النقاط" dir="ltr" inputMode="numeric" value={tierPoints} onChange={(e) => setTierPoints(e.target.value)} className="w-32" />
             <Input label="اسم المكافأة" value={tierTitle} onChange={(e) => setTierTitle(e.target.value)} className="flex-1" />
-            <Button variant="secondary" disabled={busy || !tierPoints.trim() || !tierTitle.trim()}
-              onClick={() => run(() => addRewardTier(stationId, Number(tierPoints), tierTitle.trim())).then(() => { setTierPoints(""); setTierTitle(""); })}>
+            <Input label="كود الكوبون (اختياري)" dir="ltr" value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} className="w-44" />
+            <Button variant="secondary" disabled={busy || !tierPoints.trim() || !tierTitle.trim() || couponInvalid}
+              onClick={() => run(() => addRewardTier(stationId, Number(tierPoints), tierTitle.trim(), normalizedCoupon || null)).then(() => { setTierPoints(""); setTierTitle(""); setCouponCode(""); })}>
               إضافة
             </Button>
           </div>
@@ -1011,6 +1024,11 @@ function RewardsTab({ stationId, canManage, currency }: { stationId: string; can
           {data.offers.map((o) => <OfferCodeRow key={o.id} offer={o} canManage={canManage} onChanged={refresh} />)}
           {data.offers.length === 0 && <p className="text-body-regular-14 text-text-secondary">لا توجد عروض بعد.</p>}
         </ul>
+      </section>
+
+      <section className="flex flex-col gap-4 rounded-lg bg-surface-card p-6 shadow-card">
+        <h2 className="text-heading-h2-20">سجل الصرف</h2>
+        <RedemptionsLog stationId={stationId} />
       </section>
     </div>
   );
@@ -1039,6 +1057,31 @@ function OfferCodeRow({ offer, canManage, onChanged }: { offer: RewardsSettings[
       <Input label="الكود" dir="ltr" disabled={!canManage} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="w-40" />
       {canManage && <Button variant="secondary" size="md" disabled={busy || code === (offer.code ?? "")} onClick={save}>{busy ? "…" : "حفظ"}</Button>}
     </li>
+  );
+}
+
+function TierCodeRow({ tier, canManage, onChanged }: { tier: RewardsSettings["tiers"][number]; canManage: boolean; onChanged: () => void }) {
+  const [code, setCode] = useState(tier.couponCode ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string>();
+
+  async function save() {
+    setBusy(true); setMsg(undefined);
+    const res = await setTierCode(tier.id, code.trim() || null).catch(() => ({ ok: false as const, message: "لا يوجد اتصال بالخادم" }));
+    setBusy(false);
+    if (res.ok) return onChanged();
+    setMsg(res.message);
+  }
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="flex-1">
+        <Input label="كود الكوبون" dir="ltr" disabled={!canManage} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="w-44" />
+        <p className="mt-1 text-body-small-12 text-text-secondary">يظهر للزبون بعد صرف المكافأة، ويكتبه في موقع الشريك كأي كوبون</p>
+        {msg && <p className="text-body-small-12 text-status-danger-700">{msg}</p>}
+      </div>
+      {canManage && <Button variant="secondary" size="md" disabled={busy || code === (tier.couponCode ?? "")} onClick={save}>{busy ? "…" : "حفظ"}</Button>}
+    </div>
   );
 }
 
