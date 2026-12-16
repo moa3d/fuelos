@@ -104,3 +104,16 @@ test("a link request is also admin-only", async () => {
   const r = await handle(post({ action: "link", station_id: STATION }, "owner-jwt"), deps);
   assert.equal(r.status, 403);
 });
+
+test("an unexpected failure is reported to monitoring; a refused request is not", async () => {
+  const reported: unknown[] = [];
+  const onUnexpectedError = async (e: unknown) => { reported.push(e); };
+  const { deps } = fakeDeps({ createStation: async () => { throw new Error("connection reset"); }, onUnexpectedError });
+  const r = await handle(post(create), deps);
+  assert.equal(r.status, 500);
+  assert.equal(await code(r), "FUELOS_INTERNAL");
+  assert.equal(reported.length, 1);
+  const notFound = await handle(post(create), { ...fakeDeps({ createStation: async () => { throw new Error("FUELOS_NOT_FOUND"); } }).deps, onUnexpectedError });
+  assert.equal(notFound.status, 404);
+  assert.equal(reported.length, 1);
+});

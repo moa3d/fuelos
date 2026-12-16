@@ -16,3 +16,8 @@ export {
   type StationSection, type SectionKey,
 } from "./sections.ts";
 export { currencyLabel } from "./currency.ts";
+export {
+  isExpectedError, scrubEvent, fuelosBeforeSend,
+  FUELOS_DATA_COLLECTION, SENTRY_DSN,
+  type HttpBodyScope,
+} from "./monitoring.ts";

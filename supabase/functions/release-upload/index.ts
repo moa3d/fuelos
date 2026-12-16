@@ -12,6 +12,7 @@
 // Deploy with verify_jwt = false: the caller is CI, authenticated by the release token, not by a user session.
 // The service role is used only here and only on the `app-releases` bucket.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { isSentryTest, reportError, sentryTestResponse } from "./sentry.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -67,6 +68,7 @@ async function objectExists(path: string): Promise<boolean> {
 }
 
 Deno.serve(async (req: Request) => {
+  if (await isSentryTest(req)) return await sentryTestResponse("release-upload");
   if (req.method !== "POST") return fail("FUELOS_BAD_REQUEST", "method");
   try {
     if (!(await tokenIsValid(req.headers.get("x-release-token")))) return fail("FUELOS_PERMISSION_DENIED");
@@ -114,6 +116,7 @@ Deno.serve(async (req: Request) => {
     return fail("FUELOS_BAD_REQUEST", "action");
   } catch (e) {
     console.error("release-upload failed", e instanceof Error ? e.message : String(e));
+    await reportError("release-upload", e);
     return fail("FUELOS_INTERNAL");
   }
 });

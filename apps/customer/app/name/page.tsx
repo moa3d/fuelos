@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/Icon";
+import * as Sentry from "@sentry/nextjs";
 import { resetAnalytics, track } from "@/lib/analytics-client";
 import { customerAccess } from "@/lib/customer-access";
 import { nameError, needsName, normalizeName, safeNext } from "@/lib/name-rules";
@@ -103,6 +104,7 @@ function NameForm() {
 
   async function handleSignOut() {
     resetAnalytics();
+    Sentry.setUser(null);
     await supabase().auth.signOut();
     router.replace("/");
   }

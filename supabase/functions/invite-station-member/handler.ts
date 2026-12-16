@@ -20,6 +20,8 @@ export type MemberRow = { station_id: string; user_id: string; role: Role; statu
 export type Login = { token_hash: string; type: "invite" };
 
 export type Deps = {
+  /** Optional: report an unexpected failure (the FUELOS_INTERNAL path) to monitoring. Never throws. */
+  onUnexpectedError?(e: unknown): Promise<void>;
   /** The caller's user id if the session belongs to an active owner of the station. */
   callerIsOwner(jwt: string, stationId: string): Promise<{ userId: string } | { error: "forbidden" }>;
   findUserByEmail(email: string): Promise<string | null>;
@@ -112,6 +114,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json({ user_id: userId, status, login });
   } catch (e) {
     console.error(e);
+    await deps.onUnexpectedError?.(e);
     return fail(500, "FUELOS_INTERNAL");
   }
 }

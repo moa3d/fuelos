@@ -3,6 +3,7 @@
 // The service role is used only here, never in the apps (CLAUDE.md rule 7).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { handle, type Deps } from "./handler.ts";
+import { isSentryTest, reportError, sentryTestResponse } from "./sentry.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -18,6 +19,7 @@ async function inviteLink(email: string, fullName?: string) {
 }
 
 const deps: Deps = {
+  onUnexpectedError: (e) => reportError("onboard-station", e),
   async callerIsPlatformAdmin(jwt) {
     const asCaller = createClient(SUPABASE_URL, ANON_KEY, {
       ...noSession, global: { headers: { Authorization: `Bearer ${jwt}` } },
@@ -61,4 +63,4 @@ const deps: Deps = {
   },
 };
 
-Deno.serve((req) => handle(req, deps));
+Deno.serve(async (req) => ((await isSentryTest(req)) ? await sentryTestResponse("onboard-station") : await handle(req, deps)));

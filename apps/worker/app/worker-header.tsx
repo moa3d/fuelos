@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 // Dark worker header. Two looks from the designs:
 //  - S1/shift: avatar, name, station · day · time, Sync Indicator, «تبديل العامل»;
 //  - S4–S6: back arrow, title and subtitle («إغلاق المناوبة»), Sync Indicator.
@@ -28,6 +29,7 @@ export function WorkerHeader({ userId, name, stationName, title, subtitle, backH
   async function switchWorker(force = false) {
     const unsent = await unsentCount(userId).catch(() => 0);
     if (unsent > 0 && !force) return setConfirm(unsent);
+    Sentry.setUser(null);
     await signOutLocally();
     await db.member.delete("current").catch(() => undefined);
     router.replace("/");

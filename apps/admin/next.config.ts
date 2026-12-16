@@ -1,3 +1,4 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -5,4 +6,11 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@fuelos/ui", "@fuelos/core"],
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "fuelos",
+  project: "fuelos-admin",
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  tunnelRoute: "/monitoring",
+});
