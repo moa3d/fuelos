@@ -16,7 +16,13 @@ export const metadata: Metadata = {
   description: "تطبيق عامل المحطة: المناوبة والتعبئة، ويعمل دون اتصال",
   applicationName: "FuelOS — العامل",
   appleWebApp: { capable: true, title: "FuelOS", statusBarStyle: "default" },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  icons: {
+    icon: [
+      { url: "/icons/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {
