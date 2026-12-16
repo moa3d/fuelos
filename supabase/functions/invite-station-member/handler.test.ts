@@ -127,3 +127,16 @@ test("bad input is refused before anything is created", async () => {
   }
   assert.equal(calls.members.length + calls.invites.length + calls.created.length, 0);
 });
+
+test("an unexpected failure is reported to monitoring; a refused request is not", async () => {
+  const reported: unknown[] = [];
+  const onUnexpectedError = async (e: unknown) => { reported.push(e); };
+  const { deps } = fakeDeps({ createInviteLink: async () => ({ error: "boom" }), onUnexpectedError });
+  const r = await handle(post({ station_id: STATION, role: "accountant", display_name: "ليلى", email: "l@x.com" }), deps);
+  assert.equal(r.status, 500);
+  assert.equal(reported.length, 1);
+  assert.match(String((reported[0] as Error).message), /createInviteLink: boom/);
+  const refused = await handle(post({ station_id: STATION, role: "accountant", display_name: "ليلى", email: "l@x.com" }, "nobody"), { ...fakeDeps().deps, onUnexpectedError });
+  assert.equal(refused.status, 403);
+  assert.equal(reported.length, 1);
+});

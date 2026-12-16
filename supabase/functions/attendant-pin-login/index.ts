@@ -17,6 +17,7 @@
 // shift the answer is FUELOS_SALES_NOT_ENABLED (403). login follows the same list: with sales off, only a listed worker
 // may sign in.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { isSentryTest, reportError, sentryTestResponse } from "./sentry.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -126,6 +127,7 @@ async function login(deviceId: string, secret: string, userId: string, pin: stri
 Deno.serve(async (req) => {
   // Browser preflight (the app sends `apikey` and `Content-Type: application/json`).
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (await isSentryTest(req)) return await sentryTestResponse("attendant-pin-login");
   if (req.method !== "POST") return fail("FUELOS_BAD_REQUEST", { detail: "POST only" });
 
   let body: Record<string, unknown>;
@@ -153,6 +155,7 @@ Deno.serve(async (req) => {
     return fail("FUELOS_BAD_REQUEST", { detail: "action must be roster or login" });
   } catch (e) {
     console.error(e);
+    await reportError("attendant-pin-login", e);
     return fail("FUELOS_INTERNAL");
   }
 });

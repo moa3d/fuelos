@@ -21,6 +21,8 @@ export type StationInput = {
 };
 
 export type Deps = {
+  /** Optional: report an unexpected failure (the FUELOS_INTERNAL path) to monitoring. Never throws. */
+  onUnexpectedError?(e: unknown): Promise<void>;
   /** The caller's user id if the session belongs to a platform admin. */
   callerIsPlatformAdmin(jwt: string): Promise<{ userId: string } | { error: "forbidden" }>;
   findUserByEmail(email: string): Promise<string | null>;
@@ -137,6 +139,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json({ ...created, owner_user_id: owner, login });
   } catch (e) {
     console.error(e);
+    await deps.onUnexpectedError?.(e);
     return fail(500, "FUELOS_INTERNAL");
   }
 }
