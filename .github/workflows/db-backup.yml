@@ -1,0 +1,77 @@
+# FuelOS — free daily database backup (scale review, item 14, 2026-12-18).
+# The Supabase Free plan has no automatic backups, so this job takes one every night with `supabase db dump`
+# (roles, schema, data — the method in Supabase's "Backup and Restore using the CLI" guide), encrypts it and
+# keeps it as a GitHub Actions artifact for 30 days.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions), added by the owner only:
+#   SUPABASE_DB_URL     the Session pooler connection string (Supabase → Connect → Session pooler), with the password
+#   BACKUP_PASSPHRASE   a long passphrase used to encrypt the backup — without it the backup cannot be opened
+#
+# Not included: files in Supabase Storage (app APKs, ad images) — only the database.
+# Restore steps: docs/superpowers/specs/2026-12-18-database-backup-restore.md
+
+name: Database backup
+
+on:
+  schedule:
+    - cron: "17 1 * * *" # every night at 01:17 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check secrets
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Add the SUPABASE_DB_URL and BACKUP_PASSPHRASE repository secrets first."
+            exit 1
+          fi
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Dump roles, schema and data
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p backup
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/data.sql --use-copy --data-only \
+            -x "storage.buckets_vectors" -x "storage.vector_indexes"
+          # an empty data file means something went wrong; fail loudly instead of keeping a useless backup
+          test -s backup/schema.sql && test -s backup/data.sql
+          ls -la backup
+
+      - name: Encrypt
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          STAMP=$(date -u +%Y-%m-%d)
+          tar -czf "fuelos-db-$STAMP.tar.gz" -C backup .
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase "$BACKUP_PASSPHRASE" -o "fuelos-db-$STAMP.tar.gz.gpg" "fuelos-db-$STAMP.tar.gz"
+          rm -rf backup "fuelos-db-$STAMP.tar.gz"
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuelos-db-${{ env.STAMP }}
+          path: fuelos-db-${{ env.STAMP }}.tar.gz.gpg
+          retention-days: 30
+          if-no-files-found: error
