@@ -19,8 +19,8 @@ export async function loadTickets(): Promise<TicketFull[]> {
   const sb = supabase();
   const [ticketsRes, stationsRes] = await Promise.all([
     sb.from("support_tickets").select("id, number, subject, priority, status, station_id, assignee_id, opened_by, sla_due_at, created_at")
-      .order("created_at", { ascending: false }).abortSignal(signal()),
-    sb.from("stations").select("id, name").abortSignal(signal()),
+      .order("created_at", { ascending: false }).limit(200).abortSignal(signal()),
+    sb.from("stations").select("id, name").limit(2000).abortSignal(signal()),
   ]);
   if (ticketsRes.error) throw new Error(ticketsRes.error.message);
   if (stationsRes.error) throw new Error(stationsRes.error.message);

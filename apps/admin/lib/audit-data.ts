@@ -23,9 +23,9 @@ export async function loadAuditData(): Promise<AuditData> {
     sb.from("station_members").select("role").eq("status", "active").abortSignal(signal()),
     sb.from("platform_staff").select("role").abortSignal(signal()),
     sb.from("audit_log").select("id, at, actor_id, station_id, action, entity, entity_id, reason").order("at", { ascending: false }).limit(60).abortSignal(signal()),
-    sb.from("support_tickets").select("id, number, subject, priority, status, station_id, assignee_id, created_at").neq("status", "resolved").order("created_at", { ascending: false }).abortSignal(signal()),
+    sb.from("support_tickets").select("id, number, subject, priority, status, station_id, assignee_id, created_at").neq("status", "resolved").order("created_at", { ascending: false }).limit(200).abortSignal(signal()),
     sb.from("feature_flags").select("key, description, is_unstable, station_ids").abortSignal(signal()),
-    sb.from("stations").select("id, name").abortSignal(signal()),
+    sb.from("stations").select("id, name").limit(2000).abortSignal(signal()),
   ]);
   const failed = [membersRes, staffRes, activityRes, ticketsRes, flagsRes, stationsRes].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);
