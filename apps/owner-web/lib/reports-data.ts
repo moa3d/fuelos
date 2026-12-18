@@ -1,17 +1,17 @@
 // O6 «التقارير والتحليلات». Owner/accountant only (RLS: is_finance). Every money figure comes from the same
 // posted ledger the other screens post to (accounting skill: never recompute money outside it) — the profit &
-// loss table, the cash-discrepancy and inventory-waste cards are all built from one journal_lines/accounts read
-// for the current period and its comparison window. Liters by fuel reuse dashboard_summary()'s daily totals
-// (same price_at() math the ledger posts with); debt aging reuses the FIFO the company balance uses (O5).
+// loss table, the cash-discrepancy and inventory-waste cards are all built from station_ledger_totals() for
+// the current period and its comparison window. Liters by fuel reuse dashboard_summary()'s daily totals
+// (same price_at() math the ledger posts with); per-pump liters come from station_pump_sales(); debt aging
+// reuses the FIFO the company balance uses (O5) via company_unpaid_lots().
 // «تصدير» is a client-side CSV, no server involved; «مشاركة مع المحاسب» has no send-mail capability yet
 // (docs/briefs/04a-cowork-reports-sharing.md).
-import type { Period } from "./dashboard";
-import { bucketOf } from "./company-rules";
-import { cents } from "./money";
-import { priorMonth, priorWindow, type AgingBucket } from "./report-rules";
-import { supabase } from "./supabase";
+import type { Period } from "./dashboard.ts";
+import { bucketOf } from "./company-rules.ts";
+import { cents } from "./money.ts";
+import { priorMonth, priorWindow, type AgingBucket } from "./report-rules.ts";
+import { supabase } from "./supabase.ts";
 
-type Num = number | string;
 const signal = () => AbortSignal.timeout(20_000);
 
 export type PnL = {
@@ -51,6 +51,31 @@ export function pnlCsv(data: ReportsData): string {
   ].join("\n");
 }
 
+/** Pre-aggregated account totals returned by station_ledger_totals(). */
+export type LedgerAccountRow = { code: string; type: string; debit: string; credit: string };
+
+/**
+ * Build a PnL from the aggregated accounts array returned by station_ledger_totals().
+ * Revenue: credit − debit; code 4000 = fuel revenue, others = other revenue.
+ * Expense: debit − credit; code 5000 = COGS, others = OPEX.
+ * Pure function — no Supabase calls; can be tested without a database.
+ */
+export function pnlFromTotals(accounts: LedgerAccountRow[]): PnL {
+  let revenueCents = 0n, otherRevenueCents = 0n, cogsCents = 0n, opexCents = 0n;
+  for (const acc of accounts) {
+    const debit = cents(acc.debit), credit = cents(acc.credit);
+    if (acc.type === "revenue") {
+      const signed = credit - debit;
+      if (acc.code === REVENUE_FUEL_CODE) revenueCents += signed; else otherRevenueCents += signed;
+    } else if (acc.type === "expense") {
+      const signed = debit - credit;
+      if (acc.code === EXPENSE_COGS_CODE) cogsCents += signed; else opexCents += signed;
+    }
+  }
+  const grossProfitCents = revenueCents - cogsCents;
+  return { revenueCents, otherRevenueCents, cogsCents, grossProfitCents, opexCents, netProfitCents: grossProfitCents + otherRevenueCents - opexCents };
+}
+
 export async function loadReports(stationId: string, period: Period): Promise<ReportsData> {
   const sb = supabase();
   const bounds = await sb.rpc("station_period_bounds", { p_station: stationId, p_period: period }).abortSignal(signal());
@@ -66,72 +91,35 @@ export async function loadReports(stationId: string, period: Period): Promise<Re
   const prevFromDay = localDay(prevFrom);
   const prevEndDay = localDay(new Date(Date.parse(prevTo) - 1).toISOString());
 
-  const [current, accountsRes, entriesRes, lotsRes, shiftsRes] = await Promise.all([
+  const [ledgerRes, prevLedgerRes, pumpSalesRes, current, lotsRes] = await Promise.all([
+    sb.rpc("station_ledger_totals", { p_station: stationId, p_from_day: fromDay, p_to_day: endDay }).abortSignal(signal()),
+    sb.rpc("station_ledger_totals", { p_station: stationId, p_from_day: prevFromDay, p_to_day: prevEndDay }).abortSignal(signal()),
+    sb.rpc("station_pump_sales", { p_station: stationId, p_from: from, p_to: to }).abortSignal(signal()),
     sb.rpc("dashboard_summary", { p_station: stationId, p_from: from, p_to: to }).abortSignal(signal()),
-    sb.from("accounts").select("id, code, type").eq("station_id", stationId).abortSignal(signal()),
-    sb.from("journal_entries").select("id, entry_date, source_table").eq("station_id", stationId).eq("status", "posted")
-      .gte("entry_date", prevFromDay).lte("entry_date", endDay).abortSignal(signal()),
     // aging buckets from the DB (accurate, never capped) — replaces per-company fifoAging over capped rows
     sb.rpc("company_unpaid_lots", { p_station: stationId }).abortSignal(signal()),
-    sb.from("shifts").select("id").eq("station_id", stationId).gte("opened_at", from).lt("opened_at", to).limit(500).abortSignal(signal()),
   ]);
-  const failed = [current, accountsRes, entriesRes, lotsRes, shiftsRes].find((r) => r.error);
+  const failed = [ledgerRes, prevLedgerRes, pumpSalesRes, current, lotsRes].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);
 
-  const entryIds = (entriesRes.data ?? []).map((e) => e.id as string);
-  const linesRes = entryIds.length === 0 ? { data: [] as { entry_id: string; account_id: string; debit: Num; credit: Num }[], error: null }
-    : await sb.from("journal_lines").select("entry_id, account_id, debit, credit").in("entry_id", entryIds).abortSignal(signal());
-  if (linesRes.error) throw new Error(linesRes.error.message);
-
-  const shiftIds = (shiftsRes.data ?? []).map((s) => s.id as string);
-  const legsRes = shiftIds.length === 0 ? { data: [] as { id: string; pump_id: string }[], error: null }
-    : await sb.from("shift_legs").select("id, pump_id").in("shift_id", shiftIds).abortSignal(signal());
-  const pumpSalesRes = shiftIds.length === 0 ? { data: [] as { leg_id: string; amount: Num; liters: Num }[], error: null }
-    : await sb.from("sales").select("leg_id, amount, liters").in("shift_id", shiftIds).neq("status", "voided").limit(5000).abortSignal(signal());
-  const pumpsRes = await sb.from("pumps").select("id, number").eq("station_id", stationId).abortSignal(signal());
-  const failed2 = [legsRes, pumpSalesRes, pumpsRes].find((r) => r.error);
-  if (failed2?.error) throw new Error(failed2.error.message);
-
   // ---------- profit & loss (from the ledger, current vs. the comparison window) ----------
-  const accountOf = new Map((accountsRes.data ?? []).map((a) => [a.id as string, a as { id: string; code: string; type: string }]));
-  const entryOf = new Map((entriesRes.data ?? []).map((e) => [e.id as string, e as { id: string; entry_date: string; source_table: string | null }]));
-
-  function pnlOf(windowFromDay: string, windowEndDay: string): PnL {
-    let revenueCents = 0n, otherRevenueCents = 0n, cogsCents = 0n, opexCents = 0n;
-    for (const l of linesRes.data ?? []) {
-      const entry = entryOf.get(l.entry_id as string);
-      const acc = accountOf.get(l.account_id as string);
-      if (!entry || !acc || entry.entry_date < windowFromDay || entry.entry_date > windowEndDay) continue;
-      const debit = cents(l.debit), credit = cents(l.credit);
-      if (acc.type === "revenue") {
-        const signed = credit - debit;
-        if (acc.code === REVENUE_FUEL_CODE) revenueCents += signed; else otherRevenueCents += signed;
-      } else if (acc.type === "expense") {
-        const signed = debit - credit;
-        if (acc.code === EXPENSE_COGS_CODE) cogsCents += signed; else opexCents += signed;
-      }
-    }
-    const grossProfitCents = revenueCents - cogsCents;
-    return { revenueCents, otherRevenueCents, cogsCents, grossProfitCents, opexCents, netProfitCents: grossProfitCents + otherRevenueCents - opexCents };
-  }
-  const pnl = pnlOf(fromDay, endDay);
-  const prevPnl = pnlOf(prevFromDay, prevEndDay);
+  type LedgerTotals = { accounts: LedgerAccountRow[]; shift_diff_entries: number };
+  const ledgerData = (ledgerRes.data ?? { accounts: [], shift_diff_entries: 0 }) as LedgerTotals;
+  const prevLedgerData = (prevLedgerRes.data ?? { accounts: [], shift_diff_entries: 0 }) as LedgerTotals;
+  const pnl = pnlFromTotals(ledgerData.accounts);
+  const prevPnl = pnlFromTotals(prevLedgerData.accounts);
 
   // ---------- cash discrepancies & inventory adjustments, straight from the accounts they post to ----------
   let overageCents = 0n, shortageCents = 0n, adjustmentCents = 0n;
-  const diffEntries = new Set<string>();
-  for (const l of linesRes.data ?? []) {
-    const entry = entryOf.get(l.entry_id as string);
-    const acc = accountOf.get(l.account_id as string);
-    if (!entry || !acc || entry.entry_date < fromDay || entry.entry_date > endDay) continue;
-    const debit = cents(l.debit), credit = cents(l.credit);
-    if (acc.code === "4200") { overageCents += credit - debit; if (entry.source_table === "shifts") diffEntries.add(entry.id); }
-    if (acc.code === "5300") { shortageCents += debit - credit; if (entry.source_table === "shifts") diffEntries.add(entry.id); }
+  for (const acc of ledgerData.accounts) {
+    const debit = cents(acc.debit), credit = cents(acc.credit);
+    if (acc.code === "4200") overageCents += credit - debit;
+    if (acc.code === "5300") shortageCents += debit - credit;
     if (acc.code === "5400") adjustmentCents += debit - credit;
   }
 
   // ---------- liters by fuel (dashboard_summary daily, same price_at() math the ledger posts with) ----------
-  type Daily = { day: string; product_id: string; liters: Num; amount: Num };
+  type Daily = { day: string; product_id: string; liters: number | string; amount: number | string };
   const products = await sb.from("products").select("id, name").eq("station_id", stationId).abortSignal(signal());
   if (products.error) throw new Error(products.error.message);
   const productName = new Map((products.data ?? []).map((p) => [p.id as string, p.name as string]));
@@ -144,16 +132,14 @@ export async function loadReports(stationId: string, period: Period): Promise<Re
     .sort((a, b) => b.liters - a.liters);
   const totalLiters = byProduct.reduce((s, r) => s + r.liters, 0);
 
-  // ---------- liters by pump ----------
-  const pumpOf = new Map((pumpsRes.data ?? []).map((p) => [p.id as string, p.number as number]));
-  const pumpOfLeg = new Map((legsRes.data ?? []).map((l) => [l.id as string, pumpOf.get(l.pump_id as string) ?? 0]));
+  // ---------- liters by pump (station_pump_sales — no join needed, pump_number already resolved) ----------
+  type PumpSaleRow = { pump_number: number; liters: string; amount: string };
   const byPumpMap = new Map<number, { liters: number; amountCents: bigint }>();
-  for (const s of pumpSalesRes.data ?? []) {
-    const pump = pumpOfLeg.get(s.leg_id as string) ?? 0;
-    const cur = byPumpMap.get(pump) ?? { liters: 0, amountCents: 0n };
-    byPumpMap.set(pump, { liters: cur.liters + Number(s.liters), amountCents: cur.amountCents + cents(s.amount) });
+  for (const s of (pumpSalesRes.data ?? []) as PumpSaleRow[]) {
+    const cur = byPumpMap.get(s.pump_number) ?? { liters: 0, amountCents: 0n };
+    byPumpMap.set(s.pump_number, { liters: cur.liters + Number(s.liters), amountCents: cur.amountCents + cents(s.amount) });
   }
-  const byPump = [...byPumpMap.entries()].filter(([p]) => p > 0).map(([pump, v]) => ({ pump, ...v })).sort((a, b) => a.pump - b.pump);
+  const byPump = [...byPumpMap.entries()].map(([pump, v]) => ({ pump, ...v })).sort((a, b) => a.pump - b.pump);
 
   // ---------- debt aging across every company (from DB lots — accurate, never capped) ----------
   const now = Date.now();
@@ -168,7 +154,7 @@ export async function loadReports(stationId: string, period: Period): Promise<Re
     period: { from, to, timezone }, compare: { from: prevFrom, to: prevTo },
     profitComplete: !!(current.data as { profit_complete: boolean | null }).profit_complete,
     pnl, prevPnl, byProduct, totalLiters, byPump,
-    cashDiff: { netCents: shortageCents - overageCents, count: diffEntries.size },
+    cashDiff: { netCents: shortageCents - overageCents, count: ledgerData.shift_diff_entries },
     inventoryDiff: { adjustmentCents },
     aging, agingTotalCents,
     fetchedAt: new Date().toISOString(),
