@@ -8,6 +8,16 @@ const signal = () => AbortSignal.timeout(20_000);
 export type PricesData = { stations: Station[]; fetchedAt: string };
 
 export async function loadPrices(): Promise<PricesData> {
+  // Try the cached route handler first (30 s ISR + CDN). Fall back to direct on any failure.
+  try {
+    const res = await fetch("/api/public/prices", { signal: AbortSignal.timeout(10_000) });
+    if (res.ok) {
+      const data: unknown = await res.json();
+      return { stations: groupByStation((Array.isArray(data) ? data : []) as PriceRow[]), fetchedAt: new Date().toISOString() };
+    }
+  } catch {
+    // network error or timeout — fall through to direct call
+  }
   const { data, error } = await supabase()
     .from("public_station_prices")
     .select("station_id, station_name, city, currency_code, product_id, product_name, price, price_updated_at, availability, availability_source, availability_updated_at, lat, lng")
