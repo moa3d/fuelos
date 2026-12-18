@@ -6,7 +6,7 @@
 // «تصدير» is a client-side CSV, no server involved; «مشاركة مع المحاسب» has no send-mail capability yet
 // (docs/briefs/04a-cowork-reports-sharing.md).
 import type { Period } from "./dashboard";
-import { fifoAging } from "./company-rules";
+import { bucketOf } from "./company-rules";
 import { cents } from "./money";
 import { priorMonth, priorWindow, type AgingBucket } from "./report-rules";
 import { supabase } from "./supabase";
@@ -66,17 +66,16 @@ export async function loadReports(stationId: string, period: Period): Promise<Re
   const prevFromDay = localDay(prevFrom);
   const prevEndDay = localDay(new Date(Date.parse(prevTo) - 1).toISOString());
 
-  const [current, accountsRes, entriesRes, companiesRes, salesRes, paymentsRes, shiftsRes] = await Promise.all([
+  const [current, accountsRes, entriesRes, lotsRes, shiftsRes] = await Promise.all([
     sb.rpc("dashboard_summary", { p_station: stationId, p_from: from, p_to: to }).abortSignal(signal()),
     sb.from("accounts").select("id, code, type").eq("station_id", stationId).abortSignal(signal()),
     sb.from("journal_entries").select("id, entry_date, source_table").eq("station_id", stationId).eq("status", "posted")
       .gte("entry_date", prevFromDay).lte("entry_date", endDay).abortSignal(signal()),
-    sb.from("company_accounts").select("id").eq("station_id", stationId).abortSignal(signal()),
-    sb.from("sales").select("id, company_account_id, amount, status, received_at").eq("station_id", stationId).eq("payment_method", "credit").neq("status", "voided").limit(2000).abortSignal(signal()),
-    sb.from("company_payments").select("id, company_account_id, amount, received_at").limit(2000).abortSignal(signal()),
+    // aging buckets from the DB (accurate, never capped) — replaces per-company fifoAging over capped rows
+    sb.rpc("company_unpaid_lots", { p_station: stationId }).abortSignal(signal()),
     sb.from("shifts").select("id").eq("station_id", stationId).gte("opened_at", from).lt("opened_at", to).limit(500).abortSignal(signal()),
   ]);
-  const failed = [current, accountsRes, entriesRes, companiesRes, salesRes, paymentsRes, shiftsRes].find((r) => r.error);
+  const failed = [current, accountsRes, entriesRes, lotsRes, shiftsRes].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);
 
   const entryIds = (entriesRes.data ?? []).map((e) => e.id as string);
@@ -156,18 +155,12 @@ export async function loadReports(stationId: string, period: Period): Promise<Re
   }
   const byPump = [...byPumpMap.entries()].filter(([p]) => p > 0).map(([pump, v]) => ({ pump, ...v })).sort((a, b) => a.pump - b.pump);
 
-  // ---------- debt aging across every company (same FIFO as O5's company_balance) ----------
+  // ---------- debt aging across every company (from DB lots — accurate, never capped) ----------
   const now = Date.now();
   const aging: Record<AgingBucket, bigint> = { "0-30": 0n, "31-60": 0n, "60+": 0n };
-  for (const c of companiesRes.data ?? []) {
-    const sales = (salesRes.data ?? []).filter((s) => s.company_account_id === c.id);
-    const payments = (paymentsRes.data ?? []).filter((p) => p.company_account_id === c.id);
-    const { unpaid } = fifoAging(sales.map((s) => ({ amount: s.amount, at: s.received_at })), payments.map((p) => ({ amount: p.amount, at: p.received_at })));
-    for (const lot of unpaid) {
-      const ageDays = Math.floor((now - Date.parse(lot.at)) / 86_400_000);
-      const bucket: AgingBucket = ageDays <= 30 ? "0-30" : ageDays <= 60 ? "31-60" : "60+";
-      aging[bucket] += lot.amountCents;
-    }
+  for (const lot of lotsRes.data ?? []) {
+    const ageDays = Math.floor((now - Date.parse(lot.at)) / 86_400_000);
+    aging[bucketOf(ageDays)] += cents(lot.unpaid);
   }
   const agingTotalCents = aging["0-30"] + aging["31-60"] + aging["60+"];
 
