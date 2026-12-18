@@ -30,7 +30,7 @@ export async function loadDashboard(): Promise<DashboardData> {
   const sb = supabase();
   const [stationsRes, membersRes, subsRes, ticketsRes, devicesRes] = await Promise.all([
     sb.from("stations").select("id, name, city, status, organization_id").limit(2000).abortSignal(signal()),
-    sb.from("station_members").select("user_id", { count: "exact", head: true }).eq("status", "active").abortSignal(signal()),
+    sb.from("station_members").select("user_id").eq("status", "active").limit(5000).abortSignal(signal()),
     sb.from("subscriptions").select("id, organization_id, status, trial_ends_at, plans(monthly_price, per_station, currency)").limit(2000).abortSignal(signal()),
     sb.from("support_tickets").select("id, number, subject, priority, status, station_id, created_at").neq("status", "resolved").order("created_at", { ascending: false }).limit(200).abortSignal(signal()),
     sb.from("devices").select("station_id, last_sync_at").limit(5000).abortSignal(signal()),
@@ -98,7 +98,7 @@ export async function loadDashboard(): Promise<DashboardData> {
   return {
     activeStations: stations.filter((s) => s.status === "active").length,
     totalStations: stations.length,
-    totalUsers: membersRes.count ?? 0,
+    totalUsers: new Set((membersRes.data ?? []).map((m) => m.user_id as string)).size,
     mrrByCurrency: mrrByCurrency(subsForMrr),
     openTickets: tickets.filter((t) => t.status === "open").length,
     urgentTickets: tickets.filter((t) => t.priority === "high").length,

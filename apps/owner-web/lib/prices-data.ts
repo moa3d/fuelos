@@ -51,7 +51,7 @@ export async function loadPrices(stationId: string, canSeeCost: boolean): Promis
     sb.from("public_station_prices").select("product_id, price, availability, availability_updated_at, price_updated_at").eq("station_id", stationId).abortSignal(signal()),
     sb.from("stations").select("status").eq("id", stationId).abortSignal(signal()).maybeSingle(),
     canSeeCost
-      ? sb.from("fuel_deliveries").select("tank_id, liters, unit_cost, extra_costs").eq("station_id", stationId).not("unit_cost", "is", null).gte("received_at", new Date(Date.now() - 2 * 365 * 24 * 60 * 60 * 1000).toISOString()).limit(1000).abortSignal(signal())
+      ? sb.from("fuel_deliveries").select("tank_id, liters, unit_cost, extra_costs").eq("station_id", stationId).not("unit_cost", "is", null).gte("received_at", new Date(Date.now() - 2 * 365 * 24 * 60 * 60 * 1000).toISOString()).order("received_at", { ascending: false }).limit(1000).abortSignal(signal())
       : Promise.resolve({ data: [] as { tank_id: string; liters: Num; unit_cost: Num | null; extra_costs: Num | null }[], error: null }),
   ]);
   const failed = [products, prices, avail, tanks, levels, members, shifts, reports, publicView, station, deliveries].find((r) => r.error);
