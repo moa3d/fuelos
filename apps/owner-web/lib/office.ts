@@ -1,5 +1,6 @@
 // Who may use the office app: active owners, accountants and shift managers of a station (RLS-scoped reads).
 // Attendants use the worker app; platform staff get the admin app later.
+import { withTimeout } from "@fuelos/core";
 import { supabase } from "./supabase";
 
 export type OfficeRole = "owner" | "accountant" | "shift_manager";
@@ -21,12 +22,14 @@ export const ROLE_LABEL: Record<OfficeRole, string> = {
 };
 
 export async function officeAccess(): Promise<OfficeAccess> {
-  const { data: { session } } = await supabase().auth.getSession();
+  const { data: { session } } = await withTimeout(supabase().auth.getSession(), 10_000);
   const userId = session?.user.id;
   if (!userId) return { kind: "signed-out" };
   // activates any 'invited' membership from invite-station-member before reading the roster below, so a
   // freshly-invited owner/accountant/shift manager sees the app right after signing in, not after a reload
-  try { await supabase().rpc("accept_station_invites"); } catch { /* best-effort */ }
+  try {
+    await supabase().rpc("accept_station_invites").abortSignal(AbortSignal.timeout(5_000));
+  } catch { /* best-effort */ }
   const { data, error } = await supabase()
     .from("station_members")
     .select("station_id, role, status, display_name, stations(name, currency_code)")

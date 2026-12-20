@@ -3,7 +3,7 @@
 // pattern as the old public_station_prices view it replaces (see docs/briefs for the station-live-status
 // plan). Shows every active station's live open/crowd status, prices and availability, with fuel/open/
 // available filters and an optional "nearest first" sort once the visitor shares their location.
-import { formatMoney, openBadge } from "@fuelos/core";
+import { formatMoney, openBadge, retryRead } from "@fuelos/core";
 import { AlertBanner, Button, StatusBadge, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -50,7 +50,7 @@ export default function HomePage() {
 
   useEffect(() => {
     let alive = true;
-    loadStations().then(
+    retryRead(() => loadStations(), { retries: 1, delayMs: 2000 }).then(
       (data) => { if (alive) setLoad({ status: "ready", data }); },
       () => { if (alive) setLoad({ status: "error" }); },
     );

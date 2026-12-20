@@ -1,7 +1,7 @@
 "use client";
 // O7 — الموافقات (design/screens/O7.png): requests waiting for a decision on the right, the selected request with
 // its numbers and choices on the left. Decisions are final and recorded (audit); a correction later is a reversal.
-import { formatMoney, formatNumber, formatTime } from "@fuelos/core";
+import { formatMoney, formatNumber, formatTime, retryRead } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge, TextArea } from "@fuelos/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MeterPhotos, type DisplayShot } from "@/components/MeterPhotos";
@@ -44,7 +44,7 @@ export default function ApprovalsPage() {
 
   useEffect(() => {
     let alive = true;
-    loadApprovals(current.stationId).then(
+    retryRead(() => loadApprovals(current.stationId), { retries: 1, delayMs: 2000 }).then(
       (data) => { if (alive) { setLoad({ status: "ready", data }); setNow(Date.now()); } },
       () => { if (alive) setLoad({ status: "error" }); },
     );
