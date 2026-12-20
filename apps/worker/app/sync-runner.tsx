@@ -23,7 +23,10 @@ export function SyncRunner() {
     // Skip the tick when nothing is waiting — avoids a pointless RPC round-trip every 30 s while the
     // device is idle. The online / focus / visibilitychange triggers still fire unconditionally.
     const timerTick = async () => {
-      if (await db.outbox.where("status").anyOf(["pending", "retrying"]).count() === 0) return;
+      if (await db.outbox.where("status").anyOf(["pending", "retrying"]).count() === 0) {
+        void reconcileShift().catch(() => undefined);
+        return;
+      }
       kick();
     };
     const timer = setInterval(() => void timerTick(), EVERY_MS);

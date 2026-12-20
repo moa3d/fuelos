@@ -92,8 +92,8 @@ export async function loadReports(stationId: string, period: Period): Promise<Re
   const prevEndDay = localDay(new Date(Date.parse(prevTo) - 1).toISOString());
 
   const [ledgerRes, prevLedgerRes, pumpSalesRes, current, lotsRes] = await Promise.all([
-    sb.rpc("station_ledger_totals", { p_station: stationId, p_from_day: fromDay, p_to_day: endDay }).abortSignal(signal()),
-    sb.rpc("station_ledger_totals", { p_station: stationId, p_from_day: prevFromDay, p_to_day: prevEndDay }).abortSignal(signal()),
+    sb.rpc("station_ledger_totals", { p_station: stationId, p_from_day: fromDay, p_end_day: endDay }).abortSignal(signal()),
+    sb.rpc("station_ledger_totals", { p_station: stationId, p_from_day: prevFromDay, p_end_day: prevEndDay }).abortSignal(signal()),
     sb.rpc("station_pump_sales", { p_station: stationId, p_from: from, p_to: to }).abortSignal(signal()),
     sb.rpc("dashboard_summary", { p_station: stationId, p_from: from, p_to: to }).abortSignal(signal()),
     // aging buckets from the DB (accurate, never capped) — replaces per-company fifoAging over capped rows
