@@ -37,14 +37,8 @@ export async function customerAccess(): Promise<CustomerAccess> {
 
 /** First sign-in: customer_self RLS lets a signed-in user insert their own row directly, no RPC. */
 export async function ensureCustomerRow(userId: string): Promise<void> {
-  const { data } = await withTimeout(
-    Promise.resolve(supabase().from("customers").select("id").eq("id", userId).maybeSingle()),
-    10_000,
-  );
+  const { data } = await supabase().from("customers").select("id").eq("id", userId).maybeSingle().abortSignal(AbortSignal.timeout(10_000));
   if (!data) {
-    await withTimeout(
-      Promise.resolve(supabase().from("customers").insert({ id: userId, full_name: null })),
-      10_000,
-    );
+    await supabase().from("customers").insert({ id: userId, full_name: null }).abortSignal(AbortSignal.timeout(10_000));
   }
 }
