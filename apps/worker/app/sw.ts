@@ -21,8 +21,8 @@ const serwist = new Serwist({
     // FIRST: never cache Supabase. defaultCache would cache cross-origin GETs such as /auth/v1/user
     // keyed only by URL, so on a shared phone one attendant could see another's data.
     { matcher: ({ url }) => url.hostname.endsWith(".supabase.co"), handler: new NetworkOnly() },
-    // Never cache Sentry tunnels or test page — must always reach the network.
-    { matcher: ({ url }) => url.pathname.startsWith("/monitoring") || url.pathname.startsWith("/sentry-tunnel") || url.pathname.startsWith("/sentry-test"), handler: new NetworkOnly() },
+    // Never cache Sentry tunnels, test page, or health endpoint — must always reach the network.
+    { matcher: ({ url }) => url.pathname.startsWith("/monitoring") || url.pathname.startsWith("/sentry-tunnel") || url.pathname.startsWith("/sentry-test") || url.pathname.startsWith("/api/health"), handler: new NetworkOnly() },
     ...defaultCache,
   ],
   // An installed app opened offline on a page that isn't cached gets the app's own login screen

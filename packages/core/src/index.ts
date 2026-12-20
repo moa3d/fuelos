@@ -22,3 +22,4 @@ export {
   type HttpBodyScope,
 } from "./monitoring.ts";
 export { withTimeout, retryRead } from "./retry.ts";
+export { statusOf, type CheckResult, type HealthStatus } from "./health.ts";
