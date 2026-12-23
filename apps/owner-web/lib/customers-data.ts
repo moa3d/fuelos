@@ -1,9 +1,10 @@
 // O5 «العملاء والديون». Company accounts carry credit (سائق/مركبة/حد ائتماني — glossary); individual customers
-// pay at the pump and carry no station credit, so they get a lighter read-only view. The balance/aging math
-// mirrors company_balance() on the server (fifoAging in company-rules.ts); freezing/suspending and adding a
-// driver or vehicle are plain table writes under RLS (owner/accountant), same pattern as O9's availability.
+// pay at the pump and carry no station credit, so they get a lighter read-only view. Balances and aging come
+// directly from company_unpaid_lots() on the server (no client-side FIFO over capped rows). Freezing/suspending
+// and adding a driver or vehicle are plain table writes under RLS (owner/accountant).
 import { errorMessage } from "@fuelos/core";
-import { fifoAging, overdueDays, utilizationPercent, type CompanyStatus } from "./company-rules";
+import { type CompanyStatus } from "./company-rules";
+import { lotsToCompanyFigures } from "./customers-rules";
 import { supabase } from "./supabase";
 
 type Num = number | string;
@@ -25,26 +26,40 @@ export type CustomersData = { companies: Company[]; customers: CustomerRow[]; fe
 
 export async function loadCustomers(stationId: string): Promise<CustomersData> {
   const sb = supabase();
-  const [companiesRes, driversRes, vehiclesRes, salesRes, paymentsRes] = await Promise.all([
-    sb.from("company_accounts").select("id, name, status, credit_limit, billing_day, qr_token").eq("station_id", stationId).order("name").abortSignal(signal()),
-    sb.from("company_drivers").select("id, company_account_id, full_name, phone, is_authorized").abortSignal(signal()),
-    sb.from("vehicles").select("id, company_account_id, plate, label, is_active").not("company_account_id", "is", null).abortSignal(signal()),
-    sb.from("sales").select("id, company_account_id, amount, status, received_at").eq("station_id", stationId).eq("payment_method", "credit").neq("status", "voided").limit(2000).abortSignal(signal()),
-    sb.from("company_payments").select("id, company_account_id, amount, received_at, note").limit(2000).abortSignal(signal()),
-  ]);
-  const failed = [companiesRes, driversRes, vehiclesRes, salesRes, paymentsRes].find((r) => r.error);
-  if (failed?.error) throw new Error(failed.error.message);
 
+  // Phase 1: company list + unpaid lots from the DB (no client-side FIFO over capped rows)
+  const [companiesRes, lotsRes] = await Promise.all([
+    sb.from("company_accounts").select("id, name, status, credit_limit, billing_day, qr_token").eq("station_id", stationId).order("name").abortSignal(signal()),
+    sb.rpc("company_unpaid_lots", { p_station: stationId }).abortSignal(signal()),
+  ]);
+  const failed1 = [companiesRes, lotsRes].find((r) => r.error);
+  if (failed1?.error) throw new Error(failed1.error.message);
+
+  const companyIds = (companiesRes.data ?? []).map((c) => c.id as string);
+  const limitMap = new Map((companiesRes.data ?? []).map((c) => [c.id as string, toCents(c.credit_limit)]));
   const now = Date.now();
 
+  // Phase 2: drivers, vehicles (scoped to this station's companies), and display-only transaction lists
+  const [driversRes, vehiclesRes, creditSalesRes, paymentsRes] = companyIds.length === 0
+    ? [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }]
+    : await Promise.all([
+        sb.from("company_drivers").select("id, company_account_id, full_name, phone, is_authorized").in("company_account_id", companyIds).abortSignal(signal()),
+        sb.from("vehicles").select("id, company_account_id, plate, label, is_active").not("company_account_id", "is", null).in("company_account_id", companyIds).abortSignal(signal()),
+        // last 200 credit sales — display only, NOT used for balance math
+        sb.from("sales").select("id, company_account_id, amount, status, received_at").eq("station_id", stationId).eq("payment_method", "credit").neq("status", "voided").order("received_at", { ascending: false }).limit(200).abortSignal(signal()),
+        // last 200 payments — display only, NOT used for balance math
+        sb.from("company_payments").select("id, company_account_id, amount, received_at, note").in("company_account_id", companyIds).order("received_at", { ascending: false }).limit(200).abortSignal(signal()),
+      ]);
+  const failed2 = [driversRes, vehiclesRes, creditSalesRes, paymentsRes].find((r) => r.error);
+  if (failed2?.error) throw new Error(failed2.error.message);
+
+  // Compute per-company balance/aging from the DB lots (accurate, never capped)
+  const figures = lotsToCompanyFigures(lotsRes.data ?? [], companyIds, limitMap, now);
+
   const companies: Company[] = (companiesRes.data ?? []).map((c) => {
-    const sales = (salesRes.data ?? []).filter((s) => s.company_account_id === c.id);
+    const fig = figures.get(c.id)!;
+    const sales = (creditSalesRes.data ?? []).filter((s) => s.company_account_id === c.id);
     const payments = (paymentsRes.data ?? []).filter((p) => p.company_account_id === c.id);
-    const { unpaid, totalCents: balanceCents } = fifoAging(
-      sales.map((s) => ({ amount: s.amount, at: s.received_at })), payments.map((p) => ({ amount: p.amount, at: p.received_at })),
-    );
-    const limitCents = toCents(c.credit_limit);
-    const remainingCents = limitCents - balanceCents > 0n ? limitCents - balanceCents : 0n;
     const txns: Txn[] = [
       ...sales.map((s): Txn => ({ id: s.id, kind: "sale", amount: s.amount, at: s.received_at, status: s.status })),
       ...payments.map((p): Txn => ({ id: p.id, kind: "payment", amount: p.amount, at: p.received_at, note: p.note })),
@@ -53,27 +68,20 @@ export async function loadCustomers(stationId: string): Promise<CustomersData> {
       id: c.id, name: c.name, status: c.status as CompanyStatus, creditLimit: c.credit_limit, billingDay: c.billing_day, qrToken: c.qr_token,
       drivers: (driversRes.data ?? []).filter((d) => d.company_account_id === c.id).map((d) => ({ id: d.id, name: d.full_name, phone: d.phone, authorized: d.is_authorized })),
       vehicles: (vehiclesRes.data ?? []).filter((v) => v.company_account_id === c.id).map((v) => ({ id: v.id, plate: v.plate, label: v.label, active: v.is_active })),
-      txns, remainingCents, balanceCents, overdueDays: overdueDays(unpaid, now), utilPct: utilizationPercent(remainingCents, limitCents),
+      txns, ...fig,
     };
   });
 
-  // individuals: customers who have at least one invoice at this station (no credit; read-only summary)
-  const invRes = await sb.from("invoices").select("customer_id, sale_id, status").eq("station_id", stationId).not("customer_id", "is", null).limit(2000).abortSignal(signal());
-  if (invRes.error) throw new Error(invRes.error.message);
-  const custIds = [...new Set((invRes.data ?? []).map((i) => i.customer_id as string))];
-  const [customersRes, saleAmounts] = custIds.length === 0 ? [{ data: [], error: null }, { data: [], error: null }] : await Promise.all([
-    sb.from("customers").select("id, full_name, phone").in("id", custIds).abortSignal(signal()),
-    sb.from("sales").select("id, amount").in("id", (invRes.data ?? []).map((i) => i.sale_id)).abortSignal(signal()),
-  ]);
-  if (customersRes.error || saleAmounts.error) throw new Error((customersRes.error ?? saleAmounts.error)!.message);
-  const amountOf = new Map((saleAmounts.data ?? []).map((s) => [s.id as string, s.amount as Num]));
-  const customers: CustomerRow[] = (customersRes.data ?? []).map((c) => {
-    const invoices = (invRes.data ?? []).filter((i) => i.customer_id === c.id);
-    return {
-      id: c.id, name: c.full_name ?? "بلا اسم", phone: c.phone, invoiceCount: invoices.length,
-      totalCents: invoices.reduce((sum, i) => sum + toCents(amountOf.get(i.sale_id) ?? 0), 0n),
-    };
-  });
+  // Individuals: replace triple-read (invoices → custIds → customers + saleAmounts) with one RPC
+  const totalsRes = await sb.rpc("station_customer_totals", { p_station: stationId }).abortSignal(signal());
+  if (totalsRes.error) throw new Error(totalsRes.error.message);
+  const customers: CustomerRow[] = (totalsRes.data ?? []).map((row: { customer_id: string; full_name: string | null; phone: string | null; invoice_count: number; total: string }) => ({
+    id: row.customer_id,
+    name: row.full_name ?? "بلا اسم",
+    phone: row.phone,
+    invoiceCount: row.invoice_count,
+    totalCents: toCents(row.total),
+  }));
 
   return { companies, customers, fetchedAt: new Date().toISOString() };
 }

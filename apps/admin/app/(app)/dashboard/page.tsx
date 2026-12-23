@@ -4,7 +4,7 @@
 // billing is the serious case) — A1's own mockup is a stylized region view, not a literal geographic map, so
 // this needs no map library or lat/long. «طلب وصول مؤقت» is a real, audited, self-granted, ≤24h access_grants
 // row (never someone else's access — grants_create RLS enforces both).
-import { formatMoney, formatNumber, currencyLabel } from "@fuelos/core";
+import { formatMoney, formatNumber, currencyLabel, retryRead } from "@fuelos/core";
 import { AlertBanner, Button, StatusBadge, TextArea } from "@fuelos/ui";
 import { useEffect, useState } from "react";
 import { ticketBadge } from "@/lib/dashboard-rules";
@@ -35,7 +35,8 @@ export default function DashboardPage() {
   const [requesting, setRequesting] = useState(false);
 
   useEffect(() => {
-    loadDashboard().then((data) => setLoad({ status: "ready", data }), () => setLoad({ status: "error" }));
+    retryRead(() => loadDashboard(), { retries: 1, delayMs: 2000 })
+      .then((data) => setLoad({ status: "ready", data }), () => setLoad({ status: "error" }));
   }, [tick]);
 
   function refresh() {

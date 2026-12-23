@@ -57,7 +57,8 @@ export async function disableCustomerPush(): Promise<void> {
   if (!reg) return;
   const sub = await reg.pushManager.getSubscription();
   if (!sub) return;
-  const { error } = await supabase().rpc("unsubscribe_customer_push", { p_endpoint: sub.endpoint });
+  const { error } = await supabase().rpc("unsubscribe_customer_push", { p_endpoint: sub.endpoint })
+    .abortSignal(AbortSignal.timeout(8_000));
   if (error) throw new Error(error.message);
   await sub.unsubscribe();
 }

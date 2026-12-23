@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { syncNow } from "@/lib/outbox";
 import { reconcileShift } from "@/lib/shift-sync";
 import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/db";
 
 const EVERY_MS = 30_000;
 
@@ -19,7 +20,16 @@ export function SyncRunner() {
     window.addEventListener("online", kick);
     window.addEventListener("focus", kick);
     document.addEventListener("visibilitychange", onVisible);
-    const timer = setInterval(kick, EVERY_MS);
+    // Skip the tick when nothing is waiting — avoids a pointless RPC round-trip every 30 s while the
+    // device is idle. The online / focus / visibilitychange triggers still fire unconditionally.
+    const timerTick = async () => {
+      if (await db.outbox.where("status").anyOf(["pending", "retrying"]).count() === 0) {
+        void reconcileShift().catch(() => undefined);
+        return;
+      }
+      kick();
+    };
+    const timer = setInterval(() => void timerTick(), EVERY_MS);
     const { data } = supabase().auth.onAuthStateChange((event) => {
       if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") kick();
     });

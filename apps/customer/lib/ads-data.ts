@@ -14,15 +14,30 @@ export type ActiveAd = { id: string; sponsorName: string; title: string; imagePa
 type Num = number | string;
 type RawAd = { id: string; sponsor_name: string; title: string; image_path: string; link_url: string | null; sort_order: Num };
 
+function parseAds(data: unknown): ActiveAd[] {
+  if (!Array.isArray(data)) return [];
+  return (data as RawAd[]).map((r) => ({
+    id: r.id, sponsorName: r.sponsor_name, title: r.title, imagePath: r.image_path,
+    linkUrl: r.link_url, sortOrder: Number(r.sort_order),
+  }));
+}
+
 /** Never throws — a guest's banner simply shows nothing on any failure (brief 10a / spec §5). */
 export async function loadActiveAds(): Promise<ActiveAd[]> {
+  // Try the cached route handler first (120 s ISR + CDN). Fall back to direct on any failure.
+  try {
+    const res = await fetch("/api/public/ads", { signal: AbortSignal.timeout(10_000) });
+    if (res.ok) {
+      const data: unknown = await res.json();
+      return parseAds(data);
+    }
+  } catch {
+    // fall through to direct call
+  }
   try {
     const { data, error } = await supabase().rpc("active_ads").abortSignal(AbortSignal.timeout(15_000));
     if (error || !Array.isArray(data)) return [];
-    return (data as RawAd[]).map((r) => ({
-      id: r.id, sponsorName: r.sponsor_name, title: r.title, imagePath: r.image_path,
-      linkUrl: r.link_url, sortOrder: Number(r.sort_order),
-    }));
+    return parseAds(data);
   } catch {
     return [];
   }

@@ -1,7 +1,7 @@
 "use client";
 // O1 — لوحة القيادة (design/screens/O1.png). Most critical first: alerts, then KPIs, then detail.
 // Amounts come from the server (shift_summary, tank_book_levels, approvals, ledger); see lib/dashboard.ts.
-import { formatDay, formatMoney, formatNumber, formatTime, FEATURE_DISABLED_MESSAGE } from "@fuelos/core";
+import { formatDay, formatMoney, formatNumber, formatTime, FEATURE_DISABLED_MESSAGE, retryRead } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge, type BadgeTone } from "@fuelos/ui";
 import { useEffect, useRef, useState } from "react";
 import { MeterPhotos, type DisplayShot } from "@/components/MeterPhotos";
@@ -28,22 +28,33 @@ export default function DashboardPage() {
   const salesOn = hasSection("sales");
   const inventoryOn = hasSection("inventory");
   const accountingOn = hasSection("accounting");
+  // track last successful load to skip redundant focus-triggered reloads (#27)
+  const lastLoadRef = useRef<{ at: number; period: Period; stationId: string } | null>(null);
 
   useEffect(() => {
     let alive = true;
-    loadDashboard(current.stationId, period).then(
-      (data) => { if (alive) setLoad({ status: "ready", data }); },
+    retryRead(() => loadDashboard(current.stationId, period), { retries: 1, delayMs: 2000 }).then(
+      (data) => {
+        if (alive) {
+          setLoad({ status: "ready", data });
+          lastLoadRef.current = { at: Date.now(), period, stationId: current.stationId };
+        }
+      },
       () => { if (alive) setLoad({ status: "error" }); },
     );
     return () => { alive = false; };
   }, [current.stationId, period, tick]);
 
-  // refresh when the tab gets focus again
+  // refresh when the tab gets focus again — but skip if the data is fresh (< 30 s) and the period is unchanged
   useEffect(() => {
-    const onFocus = () => setTick((t) => t + 1);
+    const onFocus = () => {
+      const last = lastLoadRef.current;
+      if (last && last.period === period && last.stationId === current.stationId && Date.now() - last.at < 30_000) return;
+      setTick((t) => t + 1);
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, []);
+  }, [period, current.stationId]);
 
   function refresh() {
     setLoad({ status: "loading" });

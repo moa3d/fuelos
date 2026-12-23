@@ -50,16 +50,22 @@ const ENTRIES_MAX = 200;
 
 export async function loadJournal(stationId: string): Promise<JournalData> {
   const sb = supabase();
-  const [periods, entries, lines, accounts, members] = await Promise.all([
+  const [periods, entries, accounts, members] = await Promise.all([
     sb.from("accounting_periods").select("id, starts_on, ends_on, status").eq("station_id", stationId).order("starts_on", { ascending: false }).limit(1).abortSignal(signal()),
     sb.from("journal_entries").select("id, number, entry_date, description, source_table, source_id, status, reverses_entry_id, reason, created_by, created_at, posted_at")
       .eq("station_id", stationId).order("created_at", { ascending: false }).limit(ENTRIES_MAX).abortSignal(signal()),
-    sb.from("journal_lines").select("entry_id, account_id, debit, credit, memo").eq("station_id", stationId).abortSignal(signal()),
     sb.from("accounts").select("id, code, name, type").eq("station_id", stationId).order("code").abortSignal(signal()),
     sb.from("station_members").select("user_id, display_name").eq("station_id", stationId).abortSignal(signal()),
   ]);
-  const failed = [periods, entries, lines, accounts, members].find((r) => r.error);
+  const failed = [periods, entries, accounts, members].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);
+
+  // fetch lines only for the entries actually shown (shown ≤ ENTRIES_MAX = 200)
+  const entryIds = (entries.data ?? []).map((e) => e.id as string);
+  const lines = entryIds.length === 0
+    ? { data: [] as { entry_id: string; account_id: string; debit: unknown; credit: unknown; memo: string | null }[], error: null }
+    : await sb.from("journal_lines").select("entry_id, account_id, debit, credit, memo").in("entry_id", entryIds).abortSignal(signal());
+  if (lines.error) throw new Error(lines.error.message);
 
   const accountOf = new Map((accounts.data ?? []).map((a) => [a.id as string, a as { id: string; code: string; name: string; type: string }]));
   const nameOf = new Map((members.data ?? []).map((m) => [m.user_id as string, m.display_name as string]));

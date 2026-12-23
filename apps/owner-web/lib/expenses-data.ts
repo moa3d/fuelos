@@ -42,7 +42,7 @@ export async function loadExpenses(stationId: string): Promise<ExpensesData> {
       .eq("station_id", stationId).order("expense_date", { ascending: false }).order("created_at", { ascending: false }).limit(RECENT_MAX).abortSignal(signal()),
     sb.from("station_members").select("user_id, display_name").eq("station_id", stationId).abortSignal(signal()),
     sb.from("suppliers").select("id, name, phone").eq("station_id", stationId).eq("is_active", true).order("name").abortSignal(signal()),
-    sb.from("fuel_deliveries").select("supplier_id, liters, unit_cost, extra_costs, received_at").eq("station_id", stationId).not("supplier_id", "is", null).abortSignal(signal()),
+    sb.from("fuel_deliveries").select("supplier_id, liters, unit_cost, extra_costs, received_at").eq("station_id", stationId).not("supplier_id", "is", null).gte("received_at", new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString()).order("received_at", { ascending: false }).limit(500).abortSignal(signal()),
   ]);
   const failed = [monthPosted, recent, members, suppliers, deliveries].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);

@@ -32,7 +32,8 @@ export async function loadSubscriptions(): Promise<SubscriptionsData> {
     sb.from("plans").select("id, code, name, monthly_price, per_station, features, currency, is_active").eq("is_active", true).order("monthly_price").abortSignal(signal()),
     sb.from("subscriptions").select("id, organization_id, plan_id, status, trial_ends_at, renews_at").abortSignal(signal()),
     sb.from("stations").select("id, name, organization_id").abortSignal(signal()),
-    sb.from("station_members").select("station_id, user_id").eq("status", "active").abortSignal(signal()),
+    // member count per station; limit 5000 covers any realistic platform size
+    sb.from("station_members").select("station_id, user_id").eq("status", "active").limit(5000).abortSignal(signal()),
   ]);
   const failed = [plansRes, subsRes, stationsRes, membersRes].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);

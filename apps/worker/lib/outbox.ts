@@ -1,6 +1,7 @@
 // Offline outbox: every write (open_shift, record_sale, submit_shift) is saved on the device first,
 // then sent in FIFO order, one at a time, with the session of the attendant who created it.
 // Rules: .claude/skills/fuelos-offline-sync. Never delete a row.
+import { withTimeout } from "@fuelos/core";
 import { db, type OutboxRow, type OutboxRpc } from "./db";
 import { alreadyApplied, backoffMs, classifyFailure, errorCodeOf, parseDetail } from "./outbox-policy";
 import { supabase } from "./supabase";
@@ -65,7 +66,7 @@ export function syncNow(): Promise<void> {
 
 async function run(): Promise<void> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
-  const { data } = await supabase().auth.getSession();
+  const { data } = await withTimeout(supabase().auth.getSession(), 5_000).catch(() => ({ data: { session: null } }));
   const userId = data.session?.user.id;
   if (!userId) return;
 

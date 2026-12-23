@@ -51,7 +51,28 @@ export async function loadComplaintMessages(complaintId: string): Promise<Messag
 }
 
 export type StationOption = { id: string; name: string };
+
+/** Derives {id, name} pairs from the cached stations route — avoids reading every price row just for the
+ * complaint form's station picker. Falls back to public_station_prices on any route failure. */
 export async function loadStationOptions(): Promise<StationOption[]> {
+  // Try cached stations route first
+  try {
+    const res = await fetch("/api/public/stations", { signal: AbortSignal.timeout(10_000) });
+    if (res.ok) {
+      const data: unknown = await res.json();
+      if (Array.isArray(data)) {
+        const seen = new Map<string, string>();
+        for (const r of data) {
+          const id = typeof r?.station_id === "string" ? r.station_id : null;
+          const name = typeof r?.name === "string" ? r.name : null;
+          if (id && name && !seen.has(id)) seen.set(id, name);
+        }
+        return [...seen.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+      }
+    }
+  } catch {
+    // fall through to direct call
+  }
   const { data, error } = await supabase().from("public_station_prices").select("station_id, station_name").abortSignal(signal());
   if (error) throw new Error(error.message);
   const seen = new Map<string, string>();

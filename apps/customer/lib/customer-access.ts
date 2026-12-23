@@ -2,6 +2,7 @@
 // apps/owner-web/lib/office.ts's shape, simplified: there's no "which station" choice here, and browsing the
 // price board (C1) needs no session at all (public_station_prices is granted to anon), so "guest" isn't a
 // state this returns — a page either checks access (signed-in flows) or doesn't (the guest price board).
+import { withTimeout } from "@fuelos/core";
 import { supabase } from "./supabase";
 
 export type CustomerAccess =
@@ -21,7 +22,7 @@ const DEV_EMAIL = "customer@demo.fuelos.app";
 const DEV_PASSWORD = "FuelOS-demo-2026";
 
 export async function customerAccess(): Promise<CustomerAccess> {
-  let { data: { session } } = await supabase().auth.getSession();
+  let { data: { session } } = await withTimeout(supabase().auth.getSession(), 10_000);
   if (!session && DEV_BYPASS) {
     const signIn = await supabase().auth.signInWithPassword({ email: DEV_EMAIL, password: DEV_PASSWORD });
     if (signIn.error) return { kind: "error" };
@@ -36,6 +37,8 @@ export async function customerAccess(): Promise<CustomerAccess> {
 
 /** First sign-in: customer_self RLS lets a signed-in user insert their own row directly, no RPC. */
 export async function ensureCustomerRow(userId: string): Promise<void> {
-  const { data } = await supabase().from("customers").select("id").eq("id", userId).maybeSingle();
-  if (!data) await supabase().from("customers").insert({ id: userId, full_name: null });
+  const { data } = await supabase().from("customers").select("id").eq("id", userId).abortSignal(AbortSignal.timeout(10_000)).maybeSingle();
+  if (!data) {
+    await supabase().from("customers").insert({ id: userId, full_name: null }).abortSignal(AbortSignal.timeout(10_000));
+  }
 }
