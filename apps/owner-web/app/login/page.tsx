@@ -29,7 +29,7 @@ export default function LoginPage() {
 
   // already signed in with office access → straight to the dashboard
   useEffect(() => {
-    officeAccess().then((a) => { if (a.kind === "office") router.replace("/dashboard"); });
+    officeAccess().then((a) => { if (a.kind === "office") router.replace("/dashboard"); }).catch(() => undefined);
   }, [router]);
 
   // countdown for «أعد إرسال الرمز»
