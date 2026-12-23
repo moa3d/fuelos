@@ -7,7 +7,7 @@
 // «تصدير» is a client-side CSV, no server involved; «مشاركة مع المحاسب» has no send-mail capability yet
 // (docs/briefs/04a-cowork-reports-sharing.md).
 import type { Period } from "./dashboard.ts";
-import { bucketOf } from "./company-rules.ts";
+import { lotsToAgingBuckets } from "./customers-rules.ts";
 import { cents } from "./money.ts";
 import { priorMonth, priorWindow, type AgingBucket } from "./report-rules.ts";
 import { supabase } from "./supabase.ts";
@@ -142,12 +142,7 @@ export async function loadReports(stationId: string, period: Period): Promise<Re
   const byPump = [...byPumpMap.entries()].map(([pump, v]) => ({ pump, ...v })).sort((a, b) => a.pump - b.pump);
 
   // ---------- debt aging across every company (from DB lots — accurate, never capped) ----------
-  const now = Date.now();
-  const aging: Record<AgingBucket, bigint> = { "0-30": 0n, "31-60": 0n, "60+": 0n };
-  for (const lot of lotsRes.data ?? []) {
-    const ageDays = Math.floor((now - Date.parse(lot.at)) / 86_400_000);
-    aging[bucketOf(ageDays)] += cents(lot.unpaid);
-  }
+  const aging: Record<AgingBucket, bigint> = lotsToAgingBuckets(lotsRes.data ?? [], Date.now());
   const agingTotalCents = aging["0-30"] + aging["31-60"] + aging["60+"];
 
   return {
