@@ -82,6 +82,7 @@ If `npm install` hangs on one large package, stop after ~3 minutes and tell the 
 5. **UI:** Arabic RTL, Latin digits, one primary action, all 6 states, no raw error codes shown to the user, and "آخر تحديث" plus the source next to manual numbers.
 6. **A change to business rules needs a test** in `supabase/tests/10_business_rules_test.sql` and must pass before commit.
 7. **Secrets:** never commit `.env*` or service-role keys. Apps use only the anon key plus RLS.
+8. **Before opening any PR,** run `VERCEL=1 VERCEL_ENV=preview npm run build -w apps/<app>` for all four apps (`customer`, `owner-web`, `worker`, `admin`) and confirm every one exits 0 — this is the real production build, including the TypeScript step, not just `npm run lint`. Put all four exit codes in the PR description.
 
 ## Glossary (Arabic UI ↔ code)
 | Arabic | Code | Notes |
