@@ -67,6 +67,10 @@ test("full path: company_unpaid_lots rows → per-company balance/overdueDays an
   assert.equal(figures.get("co-b")!.balanceCents, 230_000n);
   assert.equal(figures.get("co-c")!.balanceCents, 90_000n);
   assert.equal(figures.get("co-empty")!.balanceCents, 0n);
+  // overdueDays is the age of each company's oldest lot
+  assert.equal(figures.get("co-a")!.overdueDays, 30);
+  assert.equal(figures.get("co-b")!.overdueDays, 60);
+  assert.equal(figures.get("co-c")!.overdueDays, 61);
   assert.equal(figures.get("co-empty")!.overdueDays, null);
 
   // station-wide buckets: same lots, summed by each lot's own age — co-empty contributes nothing
