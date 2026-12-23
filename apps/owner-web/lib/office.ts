@@ -34,7 +34,8 @@ export async function officeAccess(): Promise<OfficeAccess> {
     .from("station_members")
     .select("station_id, role, status, display_name, stations(name, currency_code)")
     .eq("user_id", userId)
-    .eq("status", "active");
+    .eq("status", "active")
+    .abortSignal(AbortSignal.timeout(10_000));
   if (error) return { kind: "error" };
   const rows = (data ?? []) as unknown as {
     station_id: string; role: string; display_name: string; stations: { name: string; currency_code: string } | null;

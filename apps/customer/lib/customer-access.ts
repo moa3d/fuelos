@@ -30,7 +30,7 @@ export async function customerAccess(): Promise<CustomerAccess> {
   }
   const userId = session?.user.id;
   if (!userId) return { kind: "signed-out" };
-  const { data, error } = await supabase().from("customers").select("full_name").eq("id", userId).maybeSingle();
+  const { data, error } = await supabase().from("customers").select("full_name").eq("id", userId).abortSignal(AbortSignal.timeout(10_000)).maybeSingle();
   if (error) return { kind: "error" };
   return { kind: "customer", userId, name: data?.full_name ?? null };
 }

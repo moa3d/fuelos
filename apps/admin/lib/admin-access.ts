@@ -16,7 +16,7 @@ export async function adminAccess(): Promise<AdminAccess> {
   const { data: { session } } = await withTimeout(supabase().auth.getSession(), 10_000);
   const userId = session?.user.id;
   if (!userId) return { kind: "signed-out" };
-  const { data, error } = await supabase().from("platform_staff").select("role").eq("user_id", userId).maybeSingle();
+  const { data, error } = await supabase().from("platform_staff").select("role").eq("user_id", userId).abortSignal(AbortSignal.timeout(10_000)).maybeSingle();
   if (error) return { kind: "error" };
   return data ? { kind: "admin", userId, role: data.role as PlatformRole } : { kind: "none" };
 }
