@@ -82,3 +82,12 @@ export function loginErrorMessage(code: string | undefined, detail?: ErrorDetail
 export function isKnownError(code: string | undefined): boolean {
   return !!code && code in messages;
 }
+
+/**
+ * Wraps a Supabase/PostgREST error as a thrown Error that keeps its `code` — a plain
+ * `new Error(error.message)` drops it, and retryRead needs `code` to tell a permission
+ * error (e.g. "42501") from a transient one when the FUELOS_* code isn't embedded in the message.
+ */
+export function dataError(error: { message: string; code?: string }): Error {
+  return Object.assign(new Error(error.message), { code: error.code });
+}

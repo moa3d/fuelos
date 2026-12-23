@@ -1,6 +1,6 @@
 export { createSupabaseClient, authStorageKey, type SupabaseConfig } from "./supabase.ts";
 export {
-  errorMessage, loginErrorMessage, attemptsLeftText, isKnownError,
+  errorMessage, loginErrorMessage, attemptsLeftText, isKnownError, dataError,
   FALLBACK_MESSAGE, LOGIN_NETWORK_MESSAGE, LOGIN_UNAVAILABLE_MESSAGE, PUMP_TAKEN_OFFLINE_MESSAGE, type ErrorDetail,
 } from "./errors.ts";
 export { formatNumber, formatMoney, formatTime, formatDay } from "./format.ts";
