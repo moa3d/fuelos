@@ -71,15 +71,18 @@ export function isNetworkFailure(f: RpcFailure): boolean {
 /** The slice of an outbox row that sendInOrder's queue decisions need — mirrors OutboxRow (db.ts)
  * without the Dexie-only fields, so the queue logic is testable without IndexedDB. */
 export type QueueRow = {
-  seq: number;
+  seq?: number;                    // optional to match OutboxRow exactly (undefined only before the first save)
   status: "pending" | "sent" | "failed_permanent" | "cancelled";
   nextAttemptAt?: string;
   lastFailureWasNetwork?: boolean;
 };
 
-/** Mirrors outbox.ts's sendInOrder loop: the first row (in seq/FIFO order) that is neither sent,
- * cancelled, nor still waiting out a backoff — or undefined if the queue is empty, finished, or the
- * head row is stopped (failed_permanent) or still waiting. Never skips ahead of a blocked row. */
+/** A hand-verified MODEL of outbox.ts's sendInOrder loop (sendInOrder is not refactored to call this —
+ * its FIFO logic is the single most safety-critical path in this file, so touching it is out of scope
+ * here). Used only to document and test the FIFO/backoff *algorithm* in isolation: the first row (in
+ * seq order) that is neither sent, cancelled, nor still waiting out a backoff, or undefined if the
+ * queue is empty, finished, or the head row is stopped (failed_permanent) or still waiting. If
+ * sendInOrder's loop ever changes, this model must be updated to match it by hand. */
 export function nextRowToSend(rows: QueueRow[], nowMs: number): QueueRow | undefined {
   for (const row of rows) {
     if (row.status === "sent" || row.status === "cancelled") continue;
@@ -93,26 +96,22 @@ export function nextRowToSend(rows: QueueRow[], nowMs: number): QueueRow | undef
 
 /** At most one early retry per reconnect signal, and never more than one every minGapMs — a flapping
  * connection (repeated online/offline, or repeated unrelated successes) must not turn backoff into a
- * retry storm. */
+ * retry storm. Call this BEFORE opening a Dexie transaction — it needs no row data. */
 export function canRetryOnReconnect(lastAtMs: number | undefined, nowMs: number, minGapMs = 10_000): boolean {
   return lastAtMs === undefined || nowMs - lastAtMs >= minGapMs;
 }
 
-export type ReconnectOutcome = { cleared: boolean; clearedSeqs: number[] };
-
 /**
- * The decision behind "online" firing, or any other request succeeding while a row waits: if the
- * throttle allows it and some pending row's last failure was network/timeout (never a server error),
- * clear that row's wait (attempts is untouched — a repeat failure still backs off further) so the next
- * send attempt goes right away instead of waiting out a schedule computed while unreachable.
+ * Whether a single row qualifies to have its wait cleared by a reconnect signal ("online" firing, or
+ * any other request succeeding): pending, still actually waiting (not already elapsed), and its last
+ * failure was network/timeout — never a 5xx/429, which came FROM the server and a reconnect signal
+ * proves nothing about. outbox.ts calls this exact function as the live filter inside the same
+ * transaction that clears nextAttemptAt, so the row state it checks is never stale by the time it
+ * writes — there is no separate read-then-write window for a concurrent failure to land in.
  */
-export function reconnectRetry(
-  rows: QueueRow[], lastRetryAtMs: number | undefined, nowMs: number, minGapMs = 10_000,
-): ReconnectOutcome {
-  if (!canRetryOnReconnect(lastRetryAtMs, nowMs, minGapMs)) return { cleared: false, clearedSeqs: [] };
-  const eligible = rows.filter((r) => r.status === "pending" && r.nextAttemptAt !== undefined && r.lastFailureWasNetwork === true);
-  if (eligible.length === 0) return { cleared: false, clearedSeqs: [] };
-  return { cleared: true, clearedSeqs: eligible.map((r) => r.seq) };
+export function isEligibleForReconnectClear(row: QueueRow, nowMs: number): boolean {
+  return row.status === "pending" && row.nextAttemptAt !== undefined
+    && Date.parse(row.nextAttemptAt) > nowMs && row.lastFailureWasNetwork === true;
 }
 
 // ---------- run()'s getSession guard: a timeout must not silently wait for the next external trigger ----------

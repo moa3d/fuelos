@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   alreadyApplied, backoffMs, canRetryOnReconnect, classifyFailure, errorCodeOf, GET_SESSION_TIMEOUT_RETRY_MS,
-  isNetworkFailure, nextRowToSend, parseDetail, reconnectRetry, sessionOutcome, type QueueRow,
+  isEligibleForReconnectClear, isNetworkFailure, nextRowToSend, parseDetail, sessionOutcome, type QueueRow,
 } from "./outbox-policy.ts";
 
 test("network, timeout and server errors are retried", () => {
@@ -68,58 +68,50 @@ test("nextRowToSend: order kept with several queued rows — a blocked row is ne
   assert.equal(nextRowToSend(cleared, now)?.seq, 2);
 });
 
+// isEligibleForReconnectClear and canRetryOnReconnect are the exact two functions outbox.ts's
+// tryEarlyRetry calls — canRetryOnReconnect as the cheap pre-check, isEligibleForReconnectClear as
+// the live Dexie .filter() predicate inside the same transaction that clears nextAttemptAt. These
+// tests exercise that real production logic directly, not a parallel model of it.
+
 test("reconnect sends immediately after a long backoff (network failure)", () => {
-  const rows: QueueRow[] = [
-    { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: true },
-  ];
-  assert.equal(nextRowToSend(rows, now), undefined); // still well within its 4-minute backoff
-  const outcome = reconnectRetry(rows, undefined, now);
-  assert.equal(outcome.cleared, true);
-  assert.deepEqual(outcome.clearedSeqs, [1]);
-  const cleared = rows.map((r) => (outcome.clearedSeqs.includes(r.seq) ? { ...r, nextAttemptAt: undefined } : r));
-  assert.equal(nextRowToSend(cleared, now)?.seq, 1); // ready now, not in 4 minutes
+  const row: QueueRow = { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: true };
+  assert.equal(isEligibleForReconnectClear(row, now), true);
+  assert.equal(nextRowToSend([row], now), undefined); // still well within its 4-minute backoff — before clearing
+  const cleared = { ...row, nextAttemptAt: undefined };
+  assert.equal(nextRowToSend([cleared], now)?.seq, 1); // ready now, not in 4 minutes — after clearing
 });
 
-test("5xx backoff is not cleared by a reconnect signal", () => {
-  const rows: QueueRow[] = [
-    { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: false },
-  ];
-  const outcome = reconnectRetry(rows, undefined, now);
-  assert.equal(outcome.cleared, false);
-  assert.deepEqual(outcome.clearedSeqs, []);
+test("5xx backoff is not cleared by a reconnect signal (not a network failure)", () => {
+  const row: QueueRow = { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: false };
+  assert.equal(isEligibleForReconnectClear(row, now), false);
 });
 
-test("'online' without internet does not loop: a repeat network failure re-arms its own backoff, untouched by the next signal within 10 s", () => {
-  let rows: QueueRow[] = [
-    { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: true },
-  ];
-  const first = reconnectRetry(rows, undefined, now);
-  assert.equal(first.cleared, true);
-  // the cleared row is attempted, fails again (still offline) and re-arms its own (bigger) backoff
-  rows = [{ seq: 1, status: "pending", nextAttemptAt: new Date(now + 480_000).toISOString(), lastFailureWasNetwork: true }];
-  const second = reconnectRetry(rows, now, now + 1_000); // another "online" 1 s later
-  assert.equal(second.cleared, false); // throttled — no second early attempt, no loop
+test("an already-elapsed wait is not 'eligible' — nothing left to clear, so it can't spend the throttle", () => {
+  const row: QueueRow = { seq: 1, status: "pending", nextAttemptAt: new Date(now - 1_000).toISOString(), lastFailureWasNetwork: true };
+  assert.equal(isEligibleForReconnectClear(row, now), false);
+});
+
+test("'online' without internet does not loop: a repeat network failure re-arms its own (bigger) backoff, untouched by the next signal within 10 s", () => {
+  assert.equal(canRetryOnReconnect(undefined, now), true); // first "online": allowed, row gets cleared
+  // the cleared row is attempted, fails again (still offline), and re-arms with a bigger backoff than before
+  const afterSecondFailure: QueueRow = { seq: 1, status: "pending", nextAttemptAt: new Date(now + 480_000).toISOString(), lastFailureWasNetwork: true };
+  assert.equal(isEligibleForReconnectClear(afterSecondFailure, now + 1_000), true); // still eligible in principle
+  assert.equal(canRetryOnReconnect(now, now + 1_000), false); // but throttled — no second early attempt, no loop
 });
 
 test("flapping online/offline respects the 10 s limit", () => {
-  const rows: QueueRow[] = [
-    { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: true },
-  ];
   assert.equal(canRetryOnReconnect(now, now + 9_999), false);
-  assert.equal(reconnectRetry(rows, now, now + 9_999).cleared, false);
   assert.equal(canRetryOnReconnect(now, now + 10_000), true);
-  assert.equal(reconnectRetry(rows, now, now + 10_000).cleared, true);
 });
 
-test("success of another request (e.g. reportDevice) triggers the send the same way an online event would", () => {
-  // reconnectRetry has no notion of *why* it was called — a successful unrelated request is just as
-  // valid a reconnect signal as the "online" event, so the same function and the same throttle apply.
-  const rows: QueueRow[] = [
-    { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: true },
-  ];
-  const outcome = reconnectRetry(rows, undefined, now);
-  assert.equal(outcome.cleared, true);
-  assert.deepEqual(outcome.clearedSeqs, [1]);
+test("success of another request (e.g. report_device_sync) is the identical check as 'online' — both call the same two functions", () => {
+  // tryEarlyRetry has no notion of *why* it was called: notifyOnline() (the "online" handler) and the
+  // success branches of send()/reportDevice() in outbox.ts all call the exact same tryEarlyRetry, which
+  // is exactly canRetryOnReconnect + isEligibleForReconnectClear. There is no separate "success" path
+  // to test — proving these two functions once proves every trigger that calls them.
+  const row: QueueRow = { seq: 1, status: "pending", nextAttemptAt: new Date(now + 240_000).toISOString(), lastFailureWasNetwork: true };
+  assert.equal(canRetryOnReconnect(undefined, now), true);
+  assert.equal(isEligibleForReconnectClear(row, now), true);
 });
 
 test("getSession timeout reschedules in ~5 s instead of waiting for the next trigger", () => {

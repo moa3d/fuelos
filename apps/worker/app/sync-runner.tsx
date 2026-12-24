@@ -16,8 +16,9 @@ export function SyncRunner() {
     // send what waits, then learn what the owner decided about the shift (only when nothing of it is unsent)
     const kick = () => void syncNow().then(() => reconcileShift()).catch(() => undefined);
     // "online" is the one signal that directly contradicts a network backoff's premise — unlike
-    // focus/visibility, it also gets first refusal at clearing a stale wait before the normal kick.
-    const onOnline = () => { notifyOnline(); kick(); };
+    // focus/visibility, it clears a stale wait first and only THEN kicks, so the kick's own read of
+    // the outbox never races the clear and sees a wait that's already gone.
+    const onOnline = () => { void notifyOnline().then(kick); };
     const onVisible = () => { if (document.visibilityState === "visible") kick(); };
     kick();
     window.addEventListener("online", onOnline);
