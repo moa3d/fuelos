@@ -9,9 +9,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { db, getDevice, type DeviceCredential } from "@/lib/db";
 import { initials, shortName } from "@/lib/names";
-import { fetchRoster, NetworkError, pinLogin, type Roster } from "@/lib/pin-login";
+import { fetchRoster, NetworkError, pinLogin, TemporaryServerError, type Roster } from "@/lib/pin-login";
 import { supabase } from "@/lib/supabase";
 import { useOnline } from "@/lib/use-online";
+import { useRecoveringRetry } from "@/lib/use-recovering-retry";
 
 const PIN_MIN = 4;
 const PIN_MAX = 6;
@@ -21,14 +22,18 @@ type RosterState =
   | { status: "loading" }
   | { status: "no-device" }
   | { status: "ready"; roster: Roster }
-  | { status: "offline" }
-  | { status: "error"; message: string; code?: string };
+  | { status: "offline" }                                     // network/timeout/5xx/429 — always auto-retried
+  | { status: "error"; message: string; code?: string };      // a parsed business rejection — never auto-retried
 
 export default function PinLoginPage() {
   const router = useRouter();
   const online = useOnline();
   const [device, setDevice] = useState<DeviceCredential>();
   const [state, setState] = useState<RosterState>({ status: "loading" });
+  // Separate from state.status === "loading" on purpose: that drives the visible roster skeleton, but
+  // a background retry from useRecoveringRetry must not flip state to "loading" (no flicker — the
+  // same offline/error banner stays up throughout, and nothing the attendant typed is touched).
+  const [inFlight, setInFlight] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,6 +41,7 @@ export default function PinLoginPage() {
 
   // Fetches the roster and replaces the state when done (callers set "loading" themselves if needed).
   const loadRoster = useCallback(async (d: DeviceCredential) => {
+    setInFlight(true);
     try {
       const res = await fetchRoster(d.deviceId, d.deviceSecret);
       if (res.ok) {
@@ -45,7 +51,10 @@ export default function PinLoginPage() {
         setState({ status: "error", code: res.error.code, message: loginErrorMessage(res.error.code, res.error) });
       }
     } catch (e) {
-      setState(e instanceof NetworkError ? { status: "offline" } : { status: "error", message: loginErrorMessage(undefined) });
+      setState(e instanceof NetworkError || e instanceof TemporaryServerError
+        ? { status: "offline" } : { status: "error", message: loginErrorMessage(undefined) });
+    } finally {
+      setInFlight(false);
     }
   }, []);
 
@@ -54,6 +63,11 @@ export default function PinLoginPage() {
     setState({ status: "loading" });
     void loadRoster(device);
   }
+
+  useRecoveringRetry(
+    { active: state.status === "offline" || state.status === "error", temporary: state.status === "offline", loading: inFlight },
+    () => { if (device) void loadRoster(device); },
+  );
 
   useEffect(() => {
     getDevice().then(
@@ -65,14 +79,6 @@ export default function PinLoginPage() {
       () => setState({ status: "error", message: STORAGE_MESSAGE }),
     );
   }, [loadRoster]);
-
-  // back online → try again
-  useEffect(() => {
-    if (!device || state.status !== "offline") return;
-    const onOnline = () => void loadRoster(device);
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [device, state.status, loadRoster]);
 
   const submit = useCallback(async (value: string) => {
     if (!device || !selected || value.length < PIN_MIN || busy) return;

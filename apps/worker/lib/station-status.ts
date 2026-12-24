@@ -13,29 +13,50 @@ export function statusRpcArgs(stationId: string, patch: StatusPatch): { p_statio
   return { p_station: stationId, p_open: patch.open ?? null, p_crowd: patch.crowd ?? null };
 }
 
+/** Thrown by loadStationStatus. `temporary` distinguishes a transient failure (network, timeout, 5xx,
+ * 429 — safe to auto-retry) from a definitive refusal (e.g. permission denied — must not be retried). */
+export class StationStatusLoadError extends Error {
+  readonly temporary: boolean;
+  constructor(message: string, temporary: boolean) {
+    super(message);
+    this.temporary = temporary;
+  }
+}
+
+function isTemporaryStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
 /**
  * Reads `station_live_status` raw (no server-side freshness filtering, unlike `public_stations()`)
  * plus a `shifts` existence check for `has_open_shift`, and applies the one shared freshness rule
  * (`stationStatusView`, `@fuelos/core`) so this screen judges the data exactly like the other apps do.
  */
 export async function loadStationStatus(stationId: string): Promise<StationStatusView> {
-  const [{ data: row, error: rowError }, { count, error: shiftError }] = await Promise.all([
-    supabase()
-      .from("station_live_status")
-      .select("is_open, open_set_at, crowd, crowd_set_at")
-      .eq("station_id", stationId)
-      .abortSignal(AbortSignal.timeout(15_000))
-      .maybeSingle(),
-    supabase()
-      .from("shifts")
-      .select("id", { count: "exact", head: true })
-      .eq("station_id", stationId)
-      .eq("status", "open")
-      .is("closed_at", null)
-      .abortSignal(AbortSignal.timeout(15_000)),
-  ]);
-  if (rowError) throw new Error(rowError.message);
-  if (shiftError) throw new Error(shiftError.message);
+  let results;
+  try {
+    results = await Promise.all([
+      supabase()
+        .from("station_live_status")
+        .select("is_open, open_set_at, crowd, crowd_set_at")
+        .eq("station_id", stationId)
+        .abortSignal(AbortSignal.timeout(15_000))
+        .maybeSingle(),
+      supabase()
+        .from("shifts")
+        .select("id", { count: "exact", head: true })
+        .eq("station_id", stationId)
+        .eq("status", "open")
+        .is("closed_at", null)
+        .abortSignal(AbortSignal.timeout(15_000)),
+    ]);
+  } catch {
+    // the request never completed at all (network error, or our own abort timeout) — always temporary
+    throw new StationStatusLoadError("network", true);
+  }
+  const [{ data: row, error: rowError, status: rowStatus }, { count, error: shiftError, status: shiftStatus }] = results;
+  if (rowError) throw new StationStatusLoadError(rowError.message, isTemporaryStatus(rowStatus));
+  if (shiftError) throw new StationStatusLoadError(shiftError.message, isTemporaryStatus(shiftStatus));
   return stationStatusView({
     is_open: row?.is_open ?? null,
     open_set_at: row?.open_set_at ?? null,

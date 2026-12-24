@@ -5,46 +5,53 @@
 import { crowdBadge, openBadge, type CrowdLevel, type StationStatusView } from "@fuelos/core";
 import { AlertBanner, Button, StatusBadge } from "@fuelos/ui";
 import { useEffect, useRef, useState } from "react";
-import { loadStationStatus, setStationStatus, type StatusOutcome, type StatusPatch } from "@/lib/station-status";
+import { loadStationStatus, setStationStatus, StationStatusLoadError, type StatusOutcome, type StatusPatch } from "@/lib/station-status";
 import { timeAgo } from "@/lib/time-ago";
 import { useOnline } from "@/lib/use-online";
+import { useRecoveringRetry } from "@/lib/use-recovering-retry";
 
 const OFFLINE_MESSAGE = "تحديث الحالة يحتاج اتصالاً";
 const RPC_FALLBACK_MESSAGE = "تعذّر تحديث الحالة — تحقق من الاتصال";
+const LOAD_ERROR_MESSAGE = "تعذّر تحميل حالة المحطة";
 const CROWD_LEVELS: CrowdLevel[] = ["none", "medium", "high"];
 
 export function StationStatusCard({ stationId }: { stationId: string }) {
   const online = useOnline();
   const [view, setView] = useState<StationStatusView>();
-  const [loadError, setLoadError] = useState<string>();
+  const [loadError, setLoadError] = useState<{ temporary: boolean }>();
+  // Separate from loadError's *visible* state on purpose: this only drives the recovering-retry hook's
+  // single-flight guard, and must never itself change what's rendered (no flicker during a background
+  // retry — the same banner stays up throughout, same as before this hook existed).
+  const [loading, setLoading] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
 
   async function load() {
-    const v = await loadStationStatus(stationId).catch(() => undefined);
-    if (v) { setView(v); setLoadError(undefined); }
-    else setLoadError("تعذّر تحميل حالة المحطة");
+    setLoading(true);
+    try {
+      const v = await loadStationStatus(stationId);
+      setView(v);
+      setLoadError(undefined);
+    } catch (e) {
+      setLoadError({ temporary: e instanceof StationStatusLoadError ? e.temporary : false });
+    } finally {
+      setLoading(false);
+    }
   }
 
-  // Effects call setState only from inside a .then()/.catch() callback, never directly in the effect
-  // body (react-hooks/set-state-in-effect) — `load()` above is the same operation, reused by the retry
-  // button below, which is a plain event handler and not subject to that rule.
+  // Effects must not call setState synchronously (react-hooks/set-state-in-effect) — load() does, as
+  // its very first statement, so the call is deferred to a microtask the same way the file's other
+  // effects already chain a .then()/.catch() rather than calling an async setter function directly.
   useEffect(() => {
-    loadStationStatus(stationId)
-      .then((v) => { setView(v); setLoadError(undefined); })
-      .catch(() => setLoadError("تعذّر تحميل حالة المحطة"));
+    void Promise.resolve().then(load);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load() closes over stationId itself; re-running on every load() identity change would defeat the backoff below
   }, [stationId]);
 
-  // Re-attempt load automatically when connectivity is restored after a load failure.
-  // Deps intentionally limited to [online]: we only want to react to network changes,
-  // not re-run on every loadError/stationId change.
-  useEffect(() => {
-    if (!online || !loadError) return;
-    loadStationStatus(stationId)
-      .then((v) => { setView(v); setLoadError(undefined); })
-      .catch(() => setLoadError("تعذّر تحميل حالة المحطة"));
-  }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
+  useRecoveringRetry(
+    { active: loadError !== undefined, temporary: loadError?.temporary ?? false, loading },
+    () => void load(),
+  );
 
   async function apply(patch: StatusPatch) {
     if (busy.current || !online || !view) return;
@@ -73,7 +80,7 @@ export function StationStatusCard({ stationId }: { stationId: string }) {
       return <AlertBanner tone="warning" title={OFFLINE_MESSAGE} />;
     }
     return (
-      <AlertBanner tone="danger" title={loadError}
+      <AlertBanner tone="danger" title={LOAD_ERROR_MESSAGE}
         action={<Button variant="secondary" onClick={() => void load()}>إعادة المحاولة</Button>}>
         حاول مرة أخرى، وإن تكرر الخطأ فاتصل بالمدير.
       </AlertBanner>
