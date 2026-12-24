@@ -1,5 +1,6 @@
 // Keeps the device's shift in step with the server while nothing of it waits in the outbox:
 // the owner's decision on the close (approved, rejected, or returned for correction) reaches the attendant.
+import { withTimeout } from "@fuelos/core";
 import { db, type LocalShift } from "./db";
 import { loadServerShift } from "./reference";
 import { mergeServerShift } from "./shift-merge";
@@ -16,8 +17,16 @@ async function hasUnsent(userId: string, shiftId: string): Promise<boolean> {
 /** Safe to call often; does nothing offline, with no shift, or while the outbox still holds rows for it. */
 export async function reconcileShift(): Promise<LocalShift | undefined> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return undefined;
-  const { data } = await supabase().auth.getSession();
-  const userId = data.session?.user.id;
+  // A slow/hanging getSession must not block this indefinitely: give up and retry on the next trigger.
+  // Nothing in the outbox or local shift has been touched yet, so a timeout here can never drop or
+  // duplicate a sale — it just means this reconcile attempt did nothing.
+  let userId: string | undefined;
+  try {
+    const { data } = await withTimeout(supabase().auth.getSession(), 5_000);
+    userId = data.session?.user.id;
+  } catch {
+    return undefined;
+  }
   if (!userId) return undefined;
   const local = await db.shift.get(userId);
   if (!local || (await hasUnsent(userId, local.shiftId))) return undefined;

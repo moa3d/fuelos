@@ -38,7 +38,7 @@ export default function LoginPage() {
 
   // already signed in → straight to the home screen
   useEffect(() => {
-    customerAccess().then((a) => { if (a.kind === "customer") router.replace("/"); });
+    customerAccess().then((a) => { if (a.kind === "customer") router.replace("/"); }).catch(() => undefined);
   }, [router]);
 
   const emailValid = EMAIL_RE.test(email.trim());

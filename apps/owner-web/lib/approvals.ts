@@ -1,6 +1,6 @@
 // O7 «الموافقات»: reads the approval requests of a station with what the owner needs to decide, and sends the
 // decision through decide_approval() (+ reopen_shift() for «إعادة للعامل للتصحيح»). Rules: lib/approval-rules.ts.
-import { errorMessage } from "@fuelos/core";
+import { dataError, errorMessage } from "@fuelos/core";
 import { planFor, type ApprovalType, type Choice } from "./approval-rules";
 import { supabase } from "./supabase";
 
@@ -55,7 +55,7 @@ export async function loadApprovals(stationId: string): Promise<ApprovalsData> {
     sb.from("stations").select("cash_tolerance").eq("id", stationId).abortSignal(signal()).maybeSingle(),
   ]);
   const failed = [reqs, members, tanks, products, station].find((r) => r.error);
-  if (failed?.error) throw new Error(failed.error.message);
+  if (failed?.error) throw dataError(failed.error);
 
   const nameOf = new Map((members.data ?? []).map((m) => [m.user_id as string, m.display_name as string]));
   const productName = new Map((products.data ?? []).map((p) => [p.id as string, p.name as string]));
@@ -73,7 +73,7 @@ export async function loadApprovals(stationId: string): Promise<ApprovalsData> {
     saleIds.length === 0 ? { data: [], error: null } :
       sb.from("sales").select("id, shift_id, status, liters, unit_price, amount, nozzles(tank_id)").in("id", saleIds).abortSignal(signal()),
   ]);
-  if (shiftsRes.error || salesRes.error) throw new Error((shiftsRes.error ?? salesRes.error)!.message);
+  if (shiftsRes.error || salesRes.error) throw dataError((shiftsRes.error ?? salesRes.error)!);
 
   type RawShift = {
     id: string; status: string; attendant_id: string; opened_at: string; closed_at: string | null; diff_reason: string | null;

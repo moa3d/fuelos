@@ -4,6 +4,7 @@
 //   (null for a shift manager) and liters/amount per fuel per day;
 // - the tank_book_levels view, approval requests and the period's shifts for the lists.
 // The page only formats. (briefs 03a; accounting skill: never re-implement the cash formula in the app)
+import { dataError } from "@fuelos/core";
 import { supabase } from "./supabase";
 
 export type Period = "today" | "yesterday" | "week" | "month";
@@ -67,7 +68,7 @@ const SHIFT_LIST_MAX = 12;
 export async function loadDashboard(stationId: string, period: Period): Promise<DashboardData> {
   const sb = supabase();
   const bounds = await sb.rpc("station_period_bounds", { p_station: stationId, p_period: period }).abortSignal(signal());
-  if (bounds.error || !bounds.data) throw new Error(bounds.error?.message ?? "no bounds");
+  if (bounds.error || !bounds.data) throw bounds.error ? dataError(bounds.error) : new Error("no bounds");
   const { from, to, timezone } = bounds.data as { from: string; to: string; timezone: string };
   const chartFrom = new Date(Date.parse(to) - 15 * 86_400_000).toISOString();
 
@@ -88,7 +89,7 @@ export async function loadDashboard(stationId: string, period: Period): Promise<
       .eq("station_id", stationId).order("requested_at", { ascending: false }).limit(30).abortSignal(signal()),
   ]);
   const failed = [summary, chart, members, shiftsRes, tanksRes, levelsRes, dipsRes, productsRes, approvalsRes].find((r) => r.error);
-  if (failed?.error) throw new Error(failed.error.message);
+  if (failed?.error) throw dataError(failed.error);
 
   const nameOf = new Map((members.data ?? []).map((m) => [m.user_id as string, m.display_name as string]));
   const productName = new Map((productsRes.data ?? []).map((p) => [p.id as string, p.name as string]));

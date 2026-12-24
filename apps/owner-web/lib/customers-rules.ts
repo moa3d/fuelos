@@ -2,6 +2,7 @@
 // BigInt cents throughout — no floats for money.
 import { cents } from "./money.ts";
 import { utilizationPercent } from "./company-rules.ts";
+import { aggregateAging, type AgingBucket } from "./report-rules.ts";
 
 /** One unpaid lot row returned by company_unpaid_lots(p_station). Lots are sorted oldest-first by the DB. */
 export type LotRow = { company_account_id: string; at: string; unpaid: string };
@@ -50,4 +51,15 @@ export function lotsToCompanyFigures(
     });
   }
   return result;
+}
+
+/**
+ * Station-wide debt aging (O6 «أعمار الديون»): the same lot rows as lotsToCompanyFigures, summed by each
+ * lot's own age into the three buckets — not per company. A company with no lots contributes nothing.
+ */
+export function lotsToAgingBuckets(lots: LotRow[], nowMs: number): Record<AgingBucket, bigint> {
+  return aggregateAging(lots.map((l) => ({
+    amountCents: cents(l.unpaid),
+    ageDays: Math.floor((nowMs - Date.parse(l.at)) / 86_400_000),
+  })));
 }

@@ -18,7 +18,7 @@ export default function LoginPage() {
   const inFlight = useRef(false);
 
   useEffect(() => {
-    adminAccess().then((a) => { if (a.kind === "admin") router.replace("/"); });
+    adminAccess().then((a) => { if (a.kind === "admin") router.replace("/"); }).catch(() => undefined);
   }, [router]);
 
   async function afterSignIn() {
@@ -36,7 +36,9 @@ export default function LoginPage() {
     setError(undefined);
     supabase().auth.signInWithPassword({ email: email.trim().toLowerCase(), password }).then(({ error: err }) => {
       if (err) { setError(authErrorMessage(err)); inFlight.current = false; setBusy(false); return; }
-      afterSignIn().finally(() => { inFlight.current = false; setBusy(false); });
+      afterSignIn()
+        .catch(() => setError(navigator.onLine ? authErrorMessage(null) : AUTH_NETWORK_MESSAGE))
+        .finally(() => { inFlight.current = false; setBusy(false); });
     }).catch(() => {
       setError(navigator.onLine ? authErrorMessage(null) : AUTH_NETWORK_MESSAGE);
       inFlight.current = false; setBusy(false);

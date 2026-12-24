@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { dataError } from "./errors.ts";
 import { withTimeout, retryRead } from "./retry.ts";
 
 // ---------- withTimeout ----------
@@ -94,6 +95,17 @@ test("retryRead gives up after the specified number of retries", async () => {
     (e: unknown) => { assert.ok(e instanceof Error && e.message === "transient"); return true; },
   );
   assert.equal(calls, 3); // 1 initial + 2 retries
+});
+
+test("retryRead does not retry a dataError-wrapped 42501 permission error (code survives the throw)", async () => {
+  let calls = 0;
+  await assert.rejects(
+    () => retryRead(async () => {
+      calls++;
+      throw dataError({ message: "permission denied for table stations", code: "42501" });
+    }, { retries: 3, delayMs: 0 }),
+  );
+  assert.equal(calls, 1);
 });
 
 test("retryRead retries on FUELOS_TIMEOUT (timeout is a transient failure)", async () => {

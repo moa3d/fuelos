@@ -6,6 +6,7 @@
 import {
   cityHealth, deviceSyncStale, mrrByCurrency, trialEndingSoon, type SubForMrr, type SubStatus, type TicketPriority, type TicketStatus, type Tone,
 } from "./dashboard-rules";
+import { dataError } from "@fuelos/core";
 import { cents } from "./money";
 import { supabase } from "./supabase";
 
@@ -36,7 +37,7 @@ export async function loadDashboard(): Promise<DashboardData> {
     sb.from("devices").select("station_id, last_sync_at").limit(5000).abortSignal(signal()),
   ]);
   const failed = [stationsRes, membersRes, subsRes, ticketsRes, devicesRes].find((r) => r.error);
-  if (failed?.error) throw new Error(failed.error.message);
+  if (failed?.error) throw dataError(failed.error);
 
   const stations = stationsRes.data ?? [];
   const stationName = new Map(stations.map((s) => [s.id as string, s.name as string]));
