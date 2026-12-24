@@ -3,10 +3,14 @@
 // Rules: .claude/skills/fuelos-offline-sync. Never delete a row.
 import { withTimeout } from "@fuelos/core";
 import { db, type OutboxRow, type OutboxRpc } from "./db";
-import { alreadyApplied, backoffMs, classifyFailure, errorCodeOf, parseDetail } from "./outbox-policy";
+import {
+  alreadyApplied, backoffMs, canRetryOnReconnect, classifyFailure, errorCodeOf, isEligibleForReconnectClear,
+  isNetworkFailure, parseDetail, sessionOutcome,
+} from "./outbox-policy";
 import { supabase } from "./supabase";
 
 const RPC_TIMEOUT_MS = 15_000;
+const RECONNECT_MIN_GAP_MS = 10_000;
 
 /** Too many operations waiting: new sales are blocked until the device syncs. */
 export class OutboxFullError extends Error {
@@ -64,11 +68,62 @@ export function syncNow(): Promise<void> {
   return running;
 }
 
+// ---------- reconnect: "online" is one signal; any other request succeeding while a row still
+// waits on a network backoff is just as good a signal — both go through the same throttled check ----------
+let lastReconnectRetryAt: number | undefined;
+
+/** Call on the "online" event, and await it before the normal kick: if any pending row is only
+ * waiting out a network/timeout backoff (never a server error), clear that wait so the kick that
+ * follows sees it as ready instead of racing a stale snapshot. Throttled (canRetryOnReconnect) so a
+ * flapping connection can never turn this into a retry storm. Returns whether anything was cleared —
+ * callers that don't need to await (the send()/reportDevice() success paths) just ignore it. */
+export function notifyOnline(): Promise<boolean> {
+  return tryEarlyRetry();
+}
+
+async function tryEarlyRetry(): Promise<boolean> {
+  if (!canRetryOnReconnect(lastReconnectRetryAt, Date.now(), RECONNECT_MIN_GAP_MS)) return false;
+  // The filter runs inside this one read-write transaction, against each row's state AT THAT MOMENT —
+  // IndexedDB serializes readwrite transactions on the same store, so a failure landing concurrently
+  // (e.g. a 5xx reclassifying this same row) can never be silently overwritten by a stale clear: either
+  // it commits first and the filter sees the fresh server backoff and skips the row, or this transaction
+  // runs first and the other failure's write simply supersedes nextAttemptAt afterwards.
+  let cleared = 0;
+  await db.transaction("rw", db.outbox, async () => {
+    const now = Date.now();
+    await db.outbox.where("status").equals("pending")
+      .filter((r) => isEligibleForReconnectClear(r, now))
+      .modify((r) => { r.nextAttemptAt = undefined; cleared++; });
+  });
+  if (cleared === 0) return false;
+  lastReconnectRetryAt = Date.now();
+  kickSoon();
+  return true;
+}
+
+/** Retries right away, but never lets the retry be silently absorbed by a run already in flight:
+ * scheduleRetry(0) alone would just have its timer fire into syncNow()'s running-guard, which returns
+ * the ALREADY-in-flight run (started from a snapshot taken before this clear) without starting a fresh
+ * one. Chaining onto that run's completion guarantees the next run re-reads the now-cleared row. */
+function kickSoon(): void {
+  if (running) void running.then(() => void syncNow());
+  else scheduleRetry(0);
+}
+
 async function run(): Promise<void> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
-  const { data } = await withTimeout(supabase().auth.getSession(), 5_000).catch(() => ({ data: { session: null } }));
-  const userId = data.session?.user.id;
-  if (!userId) return;
+  let rejected = false;
+  const sessionData = await withTimeout(supabase().auth.getSession(), 5_000)
+    .then((r) => r.data)
+    .catch(() => { rejected = true; return undefined; });
+  const outcome = sessionOutcome(sessionData, rejected);
+  if (!outcome.ok) {
+    // a timeout (or any other rejection) means we never got an answer — try again on our own soon
+    // rather than silently waiting for the next online/focus/visibility/timer trigger
+    if (outcome.retryMs) scheduleRetry(outcome.retryMs);
+    return;
+  }
+  const userId = outcome.userId;
 
   const rows = await db.outbox.where("userId").equals(userId).sortBy("seq");
   if (rows.some((r) => r.status === "pending")) {
@@ -103,11 +158,23 @@ async function reportDevice(): Promise<void> {
     if (!device) return;
     // every attendant's unsent rows on this device
     const pending = await db.outbox.filter((r) => r.status === "pending" || r.status === "failed_permanent").count();
-    if (lastReport && lastReport.pending === pending && Date.now() - lastReport.at < REPORT_EVERY_MS) return;
+    const now = Date.now();
+    // While something is only waiting on a network backoff, send() can't help it (FIFO blocks the
+    // whole queue behind it) and "online" may not fire for a while yet — so this is retested on the
+    // same short cadence as the reconnect throttle instead of the usual 5 minutes, giving a genuine
+    // connectivity check a real chance to succeed and unblock the row via tryEarlyRetry() below.
+    const blockedOnNetwork = await db.outbox.where("status").equals("pending")
+      .filter((r) => isEligibleForReconnectClear(r, now)).count() > 0;
+    const throttleMs = blockedOnNetwork ? RECONNECT_MIN_GAP_MS : REPORT_EVERY_MS;
+    if (lastReport && lastReport.pending === pending && now - lastReport.at < throttleMs) return;
     const { error } = await supabase()
       .rpc("report_device_sync", { p_device: device.deviceId, p_pending: pending })
       .abortSignal(AbortSignal.timeout(RPC_TIMEOUT_MS));
-    if (!error) lastReport = { pending, at: Date.now() };
+    if (!error) {
+      lastReport = { pending, at: Date.now() };
+      // this succeeded too — if a row is still only waiting on a network backoff, that's proof enough
+      void tryEarlyRetry();
+    }
   } catch {
     // best effort: never blocks the outbox
   }
@@ -130,7 +197,10 @@ async function send(row: OutboxRow): Promise<boolean> {
       status: "sent", sentAt: new Date().toISOString(),
       result: data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined,
       nextAttemptAt: undefined, lastError: undefined, lastErrorCode: undefined, lastErrorDetail: undefined,
+      lastFailureWasNetwork: undefined,
     });
+    // this request reached the server — proof of connectivity, just like "online" firing
+    void tryEarlyRetry();
     return true;
   }
 
@@ -150,6 +220,7 @@ async function send(row: OutboxRow): Promise<boolean> {
       const delay = backoffMs(attempts);
       await db.outbox.update(key, {
         attempts, lastError: failure.message, nextAttemptAt: new Date(Date.now() + delay).toISOString(),
+        lastFailureWasNetwork: isNetworkFailure(failure),
       });
       scheduleRetry(delay);
       return false;
