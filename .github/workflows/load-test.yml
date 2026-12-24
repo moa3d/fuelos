@@ -1,0 +1,49 @@
+# FuelOS — one-off read-only load test against the Supabase REST API (scripts/load-test.mjs).
+# Runs only on a push to chore/load-test, so it never fires on main or other branches.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   NEXT_PUBLIC_SUPABASE_URL                the project's REST URL — already public in every browser app
+#   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY    the anon/publishable key — already public in every browser app
+# Never a service-role key, a database URL, or any other secret — the job has no use for one and
+# scripts/load-test.mjs refuses to run if the key variable's name looks like a service-role key.
+
+name: Load test (read-only)
+
+on:
+  push:
+    branches:
+      - chore/load-test
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-test
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check secrets
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::Add the NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY repository secrets first."
+            exit 1
+          fi
+
+      - name: Run read-only load test
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+        run: node scripts/load-test.mjs

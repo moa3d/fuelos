@@ -8,6 +8,9 @@
 //     rpc/station_ledger_totals, rpc/company_unpaid_lots       (owner token, "owner" traffic)
 // Never calls a Vercel URL, an Edge Function, or any other RPC.
 //
+// Supabase URL/key: read from NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in
+// the environment first (set by CI); falls back to an existing local .env.local when running by hand.
+//
 // Usage: node scripts/load-test.mjs   (run from the repo root)
 
 import { existsSync, readFileSync } from "node:fs";
@@ -26,6 +29,7 @@ const CUSTOMER_SHARE = 0.8;
 const STAGE_SIZES = [5, 10, 25, 50];
 const STAGE_DURATION_MS = 60_000;
 const STAGE_PAUSE_MS = 15_000;
+const RAMP_MS = 10_000; // each stage's users start gradually over this window; excluded from percentiles
 
 const MAX_USERS = 50;
 const MAX_TOTAL_REQUESTS = 6_000;
@@ -35,8 +39,10 @@ const KILL_MIN_REQUESTS = 20;
 const KILL_ERROR_RATE = 0.01;
 const KILL_P95_MS = 2_000;
 
-// ---------- env: Supabase URL + anon/publishable key, from an existing local .env.local ----------
-// Looked for by exact name only — never a service-role key, under any name.
+// ---------- env: Supabase URL + anon/publishable key ----------
+// Environment variables first (CI sets these as repo secrets — both values are already public in
+// the shipped browser bundles, never a service-role key). Falls back to a local .env.local for a
+// by-hand run. Looked for by exact name only — never a service-role key, under any name.
 const ENV_CANDIDATES = [
   "apps/owner-web/.env.local",
   "apps/admin/.env.local",
@@ -45,6 +51,12 @@ const ENV_CANDIDATES = [
 ];
 const URL_VAR = "NEXT_PUBLIC_SUPABASE_URL";
 const KEY_VAR = "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY";
+
+function assertNotServiceRole() {
+  if (/service.?role/i.test(KEY_VAR)) {
+    throw new Error("refusing to use a variable whose name suggests a service-role key");
+  }
+}
 
 function parseEnvFile(path) {
   const text = readFileSync(path, "utf8");
@@ -65,6 +77,12 @@ function parseEnvFile(path) {
 }
 
 function loadSupabaseConfig() {
+  assertNotServiceRole();
+  const envUrl = process.env[URL_VAR];
+  const envKey = process.env[KEY_VAR];
+  if (envUrl && envKey) {
+    return { url: envUrl.replace(/\/+$/, ""), anonKey: envKey, source: "environment variables" };
+  }
   for (const rel of ENV_CANDIDATES) {
     const path = resolve(process.cwd(), rel);
     if (!existsSync(path)) continue;
@@ -72,19 +90,25 @@ function loadSupabaseConfig() {
     const url = vars[URL_VAR];
     const key = vars[KEY_VAR];
     if (url && key) {
-      // Safety net: the var name must not look like a service-role key, whatever its value.
-      if (/service.?role/i.test(KEY_VAR)) {
-        throw new Error("refusing to use a variable whose name suggests a service-role key");
-      }
       return { url: url.replace(/\/+$/, ""), anonKey: key, source: rel };
     }
   }
   throw new Error(
-    `could not find both ${URL_VAR} and ${KEY_VAR} in any of: ${ENV_CANDIDATES.join(", ")}`,
+    `could not find both ${URL_VAR} and ${KEY_VAR} in the environment or in any of: ${ENV_CANDIDATES.join(", ")}`,
   );
 }
 
 // ---------- tiny HTTP helpers ----------
+async function pingRtt(url) {
+  const started = performance.now();
+  try {
+    await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch {
+    // only timing matters here, not success
+  }
+  return performance.now() - started;
+}
+
 async function rpc(url, anonKey, token, name, params) {
   const started = performance.now();
   let status = 0;
@@ -139,20 +163,23 @@ function sleep(ms) {
 
 // ---------- metrics ----------
 // One flat list of every request's outcome, tagged with stage + rpc, for both the live kill-switch
-// window and the final report's per-stage/per-RPC aggregation.
+// window and the final report's per-stage/per-RPC aggregation. `duringRamp` marks a request made in
+// a stage's first RAMP_MS (gradual user start-up) — excluded from latency/rps/size, never from errors.
 const records = [];
 let totalRequests = 0;
 
-function record(stage, name, outcome) {
+function record(stage, name, outcome, rampEnd) {
   totalRequests++;
+  const t = Date.now();
   records.push({
-    t: Date.now(),
+    t,
     stage,
     rpc: name,
     status: outcome.ok ? outcome.status : outcome.errorKind ?? outcome.status,
     latencyMs: outcome.latencyMs,
     bytes: outcome.bytes,
     ok: outcome.ok,
+    duringRamp: rampEnd !== undefined && t < rampEnd,
   });
 }
 
@@ -190,25 +217,38 @@ process.on("SIGINT", () => {
   stopAll("Ctrl+C (SIGINT)");
 });
 
+function checkKillSwitch() {
+  const tripped = killSwitchTripped();
+  if (tripped) {
+    stopAll(
+      `kill-switch: ${tripped.windowCount} requests in the last 10s, error rate ${(tripped.errorRate * 100).toFixed(1)}%, p95 ${tripped.p95.toFixed(0)}ms`,
+    );
+    return true;
+  }
+  return false;
+}
+
 // ---------- virtual users ----------
-async function customerLoop(url, anonKey, stage, stageDeadline) {
+async function customerLoop(url, anonKey, stage, stageDeadline, rampEnd, startDelayMs) {
+  if (startDelayMs > 0) await sleep(startDelayMs);
   while (!stopped && Date.now() < stageDeadline && totalRequests < MAX_TOTAL_REQUESTS) {
     const r1 = await rpc(url, anonKey, anonKey, "public_stations", {});
-    record(stage, "public_stations", r1);
+    record(stage, "public_stations", r1, rampEnd);
     if (checkKillSwitch()) return;
     if (stopped || Date.now() >= stageDeadline || totalRequests >= MAX_TOTAL_REQUESTS) return;
     await sleep(pauseMs());
     if (stopped || Date.now() >= stageDeadline || totalRequests >= MAX_TOTAL_REQUESTS) return;
 
     const r2 = await rpc(url, anonKey, anonKey, "active_ads", {});
-    record(stage, "active_ads", r2);
+    record(stage, "active_ads", r2, rampEnd);
     if (checkKillSwitch()) return;
     if (stopped || Date.now() >= stageDeadline || totalRequests >= MAX_TOTAL_REQUESTS) return;
     await sleep(pauseMs());
   }
 }
 
-async function ownerLoop(url, anonKey, ownerToken, stage, stageDeadline) {
+async function ownerLoop(url, anonKey, ownerToken, stage, stageDeadline, rampEnd, startDelayMs) {
+  if (startDelayMs > 0) await sleep(startDelayMs);
   const now = new Date();
   const from30 = new Date(now.getTime() - 30 * 86_400_000);
   const dayStr = (d) => d.toISOString().slice(0, 10);
@@ -223,22 +263,11 @@ async function ownerLoop(url, anonKey, ownerToken, stage, stageDeadline) {
     const [name, params] = calls[i % calls.length];
     i++;
     const r = await rpc(url, anonKey, ownerToken, name, params);
-    record(stage, name, r);
+    record(stage, name, r, rampEnd);
     if (checkKillSwitch()) return;
     if (stopped || Date.now() >= stageDeadline || totalRequests >= MAX_TOTAL_REQUESTS) return;
     await sleep(pauseMs());
   }
-}
-
-function checkKillSwitch() {
-  const tripped = killSwitchTripped();
-  if (tripped) {
-    stopAll(
-      `kill-switch: ${tripped.windowCount} requests in the last 10s, error rate ${(tripped.errorRate * 100).toFixed(1)}%, p95 ${tripped.p95.toFixed(0)}ms`,
-    );
-    return true;
-  }
-  return false;
 }
 
 // ---------- reporting ----------
@@ -246,7 +275,7 @@ function fmtUTC(ms) {
   return new Date(ms).toISOString();
 }
 
-function reportStage(stage, startMs, endMs) {
+function reportStage(stage, startMs, endMs, rampMs = 0) {
   const rows = records.filter((r) => r.stage === stage);
   const byRpc = new Map();
   for (const r of rows) {
@@ -256,17 +285,20 @@ function reportStage(stage, startMs, endMs) {
   console.log(`\n--- Stage: ${stage} ---`);
   console.log(`  start (UTC): ${fmtUTC(startMs)}`);
   console.log(`  end   (UTC): ${fmtUTC(endMs)}`);
-  const durationSec = Math.max(0.001, (endMs - startMs) / 1000);
+  if (rampMs > 0) console.log(`  (first ${rampMs / 1000}s is the gradual ramp-up — excluded from latency/rps/size below, errors still counted)`);
+  const totalDurationSec = Math.max(0.001, (endMs - startMs) / 1000);
+  const steadyDurationSec = Math.max(0.001, totalDurationSec - rampMs / 1000);
   for (const [name, list] of byRpc) {
-    const lat = list.map((r) => r.latencyMs).sort((a, b) => a - b);
-    const errors = list.filter((r) => !r.ok);
+    const steady = list.filter((r) => !r.duringRamp);
+    const lat = steady.map((r) => r.latencyMs).sort((a, b) => a - b);
+    const errors = list.filter((r) => !r.ok); // counted across ALL requests, including the ramp-up
     const byStatus = new Map();
     for (const e of errors) byStatus.set(e.status, (byStatus.get(e.status) ?? 0) + 1);
-    const avgBytes = list.reduce((s, r) => s + r.bytes, 0) / list.length;
+    const avgBytes = steady.length > 0 ? steady.reduce((s, r) => s + r.bytes, 0) / steady.length : 0;
     console.log(`  ${name}:`);
-    console.log(`    requests: ${list.length}, errors: ${errors.length} (${[...byStatus.entries()].map(([k, v]) => `${k}:${v}`).join(", ") || "none"})`);
-    console.log(`    p50=${percentile(lat, 50).toFixed(0)}ms p95=${percentile(lat, 95).toFixed(0)}ms p99=${percentile(lat, 99).toFixed(0)}ms max=${(lat.at(-1) ?? 0).toFixed(0)}ms`);
-    console.log(`    rps=${(list.length / durationSec).toFixed(2)}, avg response size=${avgBytes.toFixed(0)} bytes`);
+    console.log(`    requests: ${list.length} total, ${steady.length} steady-state; errors: ${errors.length} (${[...byStatus.entries()].map(([k, v]) => `${k}:${v}`).join(", ") || "none"})`);
+    console.log(`    [steady-state] p50=${percentile(lat, 50).toFixed(0)}ms p95=${percentile(lat, 95).toFixed(0)}ms p99=${percentile(lat, 99).toFixed(0)}ms max=${(lat.at(-1) ?? 0).toFixed(0)}ms`);
+    console.log(`    [steady-state] rps=${(steady.length / steadyDurationSec).toFixed(2)}, avg response size=${avgBytes.toFixed(0)} bytes`);
   }
 }
 
@@ -283,6 +315,9 @@ async function main() {
   }
   console.log(`Loaded Supabase URL and anon key from ${config.source} (values never printed).`);
   console.log(`Station: ${STATION_ID}`);
+
+  const rtt = await pingRtt(config.url);
+  console.log(`Network round-trip time to Supabase: ${rtt.toFixed(0)}ms`);
 
   let ownerToken;
   try {
@@ -325,24 +360,30 @@ async function main() {
   console.log("\nSmoke test passed — all RPCs returned 200.");
 
   // ---------- staged load ----------
-  const stageTimestamps = [];
   for (const size of STAGE_SIZES) {
     if (stopped) break;
     const clampedSize = Math.min(size, MAX_USERS);
     const customers = Math.round(clampedSize * CUSTOMER_SHARE);
     const owners = clampedSize - customers;
     const stageName = `${clampedSize}-users`;
-    console.log(`\n=== Stage: ${stageName} (${customers} customers, ${owners} owners, 60s) ===`);
+    console.log(`\n=== Stage: ${stageName} (${customers} customers, ${owners} owners, 60s, ramping up over ${RAMP_MS / 1000}s) ===`);
 
     const stageStart = Date.now();
     const stageDeadline = stageStart + STAGE_DURATION_MS;
-    const vus = [];
-    for (let i = 0; i < customers; i++) vus.push(customerLoop(config.url, config.anonKey, stageName, stageDeadline));
-    for (let i = 0; i < owners; i++) vus.push(ownerLoop(config.url, config.anonKey, ownerToken, stageName, stageDeadline));
+    const rampEnd = stageStart + RAMP_MS;
+    const vuSpecs = [
+      ...Array.from({ length: customers }, () => "customer"),
+      ...Array.from({ length: owners }, () => "owner"),
+    ];
+    const vus = vuSpecs.map((type, idx) => {
+      const startDelayMs = vuSpecs.length > 1 ? (idx / vuSpecs.length) * RAMP_MS : 0;
+      return type === "customer"
+        ? customerLoop(config.url, config.anonKey, stageName, stageDeadline, rampEnd, startDelayMs)
+        : ownerLoop(config.url, config.anonKey, ownerToken, stageName, stageDeadline, rampEnd, startDelayMs);
+    });
     await Promise.all(vus);
     const stageEnd = Date.now();
-    stageTimestamps.push([stageName, stageStart, stageEnd]);
-    reportStage(stageName, stageStart, stageEnd);
+    reportStage(stageName, stageStart, stageEnd, RAMP_MS);
 
     if (stopped) {
       console.log(`\nStopped during/after stage ${stageName}: ${stopReason}`);
