@@ -26,17 +26,24 @@ export function StationStatusCard({ stationId }: { stationId: string }) {
   const [saveError, setSaveError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+  // A manual "إعادة المحاولة" tap can overlap a background retry already in flight (up to 15 s to time
+  // out) — whichever finishes last would otherwise win, possibly putting the banner back over a form
+  // the attendant is using. requestIdRef makes only the most recently started call apply its result.
+  const requestIdRef = useRef(0);
 
   async function load() {
+    const id = ++requestIdRef.current;
     setLoading(true);
     try {
       const v = await loadStationStatus(stationId);
+      if (requestIdRef.current !== id) return; // superseded by a newer call — discard this result
       setView(v);
       setLoadError(undefined);
     } catch (e) {
+      if (requestIdRef.current !== id) return;
       setLoadError({ temporary: e instanceof StationStatusLoadError ? e.temporary : false });
     } finally {
-      setLoading(false);
+      if (requestIdRef.current === id) setLoading(false);
     }
   }
 

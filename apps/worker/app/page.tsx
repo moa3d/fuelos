@@ -6,7 +6,7 @@ import { AlertBanner, Button, cx } from "@fuelos/ui";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { db, getDevice, type DeviceCredential } from "@/lib/db";
 import { initials, shortName } from "@/lib/names";
 import { fetchRoster, NetworkError, pinLogin, TemporaryServerError, type Roster } from "@/lib/pin-login";
@@ -38,12 +38,18 @@ export default function PinLoginPage() {
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
+  // A manual "إعادة المحاولة" tap can overlap a background retry already in flight — requestIdRef
+  // makes only the most recently started loadRoster() apply its result, so an older response can
+  // never put the roster/keypad away while the attendant is mid-login.
+  const requestIdRef = useRef(0);
 
   // Fetches the roster and replaces the state when done (callers set "loading" themselves if needed).
   const loadRoster = useCallback(async (d: DeviceCredential) => {
+    const id = ++requestIdRef.current;
     setInFlight(true);
     try {
       const res = await fetchRoster(d.deviceId, d.deviceSecret);
+      if (requestIdRef.current !== id) return;
       if (res.ok) {
         setState({ status: "ready", roster: res.data });
         if (res.data.members.length === 1) setSelected(res.data.members[0].user_id);
@@ -51,10 +57,11 @@ export default function PinLoginPage() {
         setState({ status: "error", code: res.error.code, message: loginErrorMessage(res.error.code, res.error) });
       }
     } catch (e) {
+      if (requestIdRef.current !== id) return;
       setState(e instanceof NetworkError || e instanceof TemporaryServerError
         ? { status: "offline" } : { status: "error", message: loginErrorMessage(undefined) });
     } finally {
-      setInFlight(false);
+      if (requestIdRef.current === id) setInFlight(false);
     }
   }, []);
 

@@ -3,6 +3,7 @@
 // a crowd reading that reaches customers an hour late is worse than none, and the outbox exists for
 // sales/shifts that must never be lost, not for this.
 import { errorMessage, stationStatusView, type CrowdLevel, type StationStatusView } from "@fuelos/core";
+import { isTemporaryHttpStatus } from "./retry-recovery.ts";
 import { supabase } from "./supabase.ts";
 
 export type StatusPatch = { open?: boolean; crowd?: CrowdLevel };
@@ -21,10 +22,6 @@ export class StationStatusLoadError extends Error {
     super(message);
     this.temporary = temporary;
   }
-}
-
-function isTemporaryStatus(status: number): boolean {
-  return status === 429 || status >= 500;
 }
 
 /**
@@ -55,8 +52,8 @@ export async function loadStationStatus(stationId: string): Promise<StationStatu
     throw new StationStatusLoadError("network", true);
   }
   const [{ data: row, error: rowError, status: rowStatus }, { count, error: shiftError, status: shiftStatus }] = results;
-  if (rowError) throw new StationStatusLoadError(rowError.message, isTemporaryStatus(rowStatus));
-  if (shiftError) throw new StationStatusLoadError(shiftError.message, isTemporaryStatus(shiftStatus));
+  if (rowError) throw new StationStatusLoadError(rowError.message, isTemporaryHttpStatus(rowStatus));
+  if (shiftError) throw new StationStatusLoadError(shiftError.message, isTemporaryHttpStatus(shiftStatus));
   return stationStatusView({
     is_open: row?.is_open ?? null,
     open_set_at: row?.open_set_at ?? null,

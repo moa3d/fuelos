@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRetryScheduler, nextDelayMs, type SchedulerPorts } from "./retry-recovery.ts";
+import { createRetryScheduler, isTemporaryHttpStatus, nextDelayMs, type SchedulerPorts } from "./retry-recovery.ts";
+
+// Real postgrest-js shapes (confirmed against the installed @supabase/postgrest-js): a network error
+// or our own AbortSignal.timeout never rejects the promise — it resolves with status: 0. A genuine
+// server failure resolves with the real HTTP status. The Edge Function path (pin-login.ts) throws
+// TemporaryServerError for a 5xx/429 HTTP response and NetworkError when fetch itself fails — both
+// must be classified as temporary by whatever maps them onto this same policy.
+test("isTemporaryHttpStatus: status 0 (network error or our own abort timeout) is temporary", () => {
+  assert.equal(isTemporaryHttpStatus(0), true);
+});
+
+test("isTemporaryHttpStatus: 5xx and 429 are temporary — matches outbox-policy's classifyFailure", () => {
+  assert.equal(isTemporaryHttpStatus(500), true);
+  assert.equal(isTemporaryHttpStatus(503), true);
+  assert.equal(isTemporaryHttpStatus(429), true);
+  assert.equal(isTemporaryHttpStatus(408), true);
+});
+
+test("isTemporaryHttpStatus: a definitive 4xx refusal (permission denied, not found, …) is not temporary", () => {
+  assert.equal(isTemporaryHttpStatus(403), false);
+  assert.equal(isTemporaryHttpStatus(404), false);
+  assert.equal(isTemporaryHttpStatus(401), false);
+  assert.equal(isTemporaryHttpStatus(400), false);
+});
 
 /** Fake ports: timers are recorded, not real — tests fire them by calling the recorded fn directly.
  * online/visible/hidden "events" are likewise just captured callbacks the test invokes manually. */

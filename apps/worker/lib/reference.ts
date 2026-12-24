@@ -1,6 +1,7 @@
 // Station reference data: the pump board (pump_board RPC), station settings and prices.
 // Fetched through RLS/RPC when online and cached in IndexedDB for offline use.
 import { db, type LocalLeg, type LocalShift, type PumpRef, type StationRef } from "./db";
+import { isTemporaryHttpStatus } from "./retry-recovery";
 import type { ServerShift, ServerStatus } from "./shift-merge";
 import { supabase } from "./supabase";
 
@@ -25,10 +26,6 @@ export class ReferenceLoadError extends Error {
 
 function isNetworkError(message: string | undefined): boolean {
   return !navigator.onLine || /fetch|network|abort|timeout/i.test(message ?? "");
-}
-
-function isTemporaryStatus(status: number): boolean {
-  return status === 429 || status >= 500;
 }
 
 type BoardRow = {
@@ -59,7 +56,7 @@ export async function loadReference(stationId: string): Promise<ReferenceResult>
   const failed = [station, board, prices].find((r) => r.error);
   if (failed?.error) {
     if (isNetworkError(failed.error.message)) return fromCache();
-    throw new ReferenceLoadError(failed.error.message, isTemporaryStatus(failed.status));
+    throw new ReferenceLoadError(failed.error.message, isTemporaryHttpStatus(failed.status));
   }
   if (!station.data) throw new ReferenceLoadError("station not visible", false);
 

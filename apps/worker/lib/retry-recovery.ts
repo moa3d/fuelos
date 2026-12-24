@@ -15,6 +15,19 @@ export function nextDelayMs(step: number): number {
   return BACKOFF_MS[Math.min(step, BACKOFF_MS.length - 1)];
 }
 
+/**
+ * Whether an HTTP status represents a temporary failure safe to auto-retry — network/timeout, 408,
+ * 429, or 5xx — matching outbox-policy.ts's classifyFailure("retry") exactly, so the two places in
+ * this codebase that decide "is this worth retrying" never disagree. Status 0 is what postgrest-js
+ * actually resolves with for a network error or our own AbortSignal.timeout (confirmed against the
+ * installed @supabase/postgrest-js — it never rejects the promise for these), so it must be included
+ * here, not just 5xx/429: that was the exact gap that left the station-status banner permanently
+ * stuck instead of recovering once connectivity returned.
+ */
+export function isTemporaryHttpStatus(status: number): boolean {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
 export type RetryState = {
   /** An error is currently being shown that this scheduler is responsible for. */
   active: boolean;

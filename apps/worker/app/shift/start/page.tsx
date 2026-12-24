@@ -40,15 +40,22 @@ export default function ShiftStartPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const busy = useRef(false);
+  // A manual "إعادة المحاولة" tap can overlap a background retry already in flight — requestIdRef
+  // makes only the most recently started load() apply its result, so an older response can never put
+  // the error banner back over a newer success (which would hide the form mid-use).
+  const requestIdRef = useRef(0);
 
   const load = useCallback(async (m: CurrentMember) => {
+    const id = ++requestIdRef.current;
     setInFlight(true);
     try {
       const res = await loadReference(m.stationId);
+      if (requestIdRef.current !== id) return;
       if (res.source === "none") return setPhase({ status: "no-data" });
       // An open shift on the server (e.g. opened on another device) takes the attendant straight to it.
       if (res.source === "server") {
         const open = await findOpenShiftOnServer(m.userId, res.data);
+        if (requestIdRef.current !== id) return;
         if (open) {
           await db.shift.put(open);
           return router.replace("/shift");
@@ -56,9 +63,10 @@ export default function ShiftStartPage() {
       }
       setPhase({ status: "ready", ref: res.data, cached: res.source === "cache" });
     } catch (e) {
+      if (requestIdRef.current !== id) return;
       setPhase({ status: "error", temporary: e instanceof ReferenceLoadError ? e.temporary : false });
     } finally {
-      setInFlight(false);
+      if (requestIdRef.current === id) setInFlight(false);
     }
   }, [router]);
 
