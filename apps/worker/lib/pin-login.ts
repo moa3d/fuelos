@@ -11,6 +11,10 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 /** Thrown when the request never completed (no internet, or no answer within the timeout). */
 export class NetworkError extends Error {}
 
+/** Thrown on a 5xx/429 HTTP response — the server/infra is struggling, never a deliberate refusal.
+ * Treated the same as NetworkError by callers that auto-retry temporary failures. */
+export class TemporaryServerError extends Error {}
+
 const TIMEOUT_MS = 15_000;
 
 function isAbort(e: unknown): boolean {
@@ -30,6 +34,7 @@ async function call<T>(body: Record<string, unknown>): Promise<Result<T>> {
   } catch {
     throw new NetworkError("offline"); // TypeError (no network), AbortError, TimeoutError
   }
+  if (res.status === 429 || res.status >= 500) throw new TemporaryServerError(`http ${res.status}`);
   let json: unknown;
   try {
     json = await res.json();

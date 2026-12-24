@@ -9,10 +9,11 @@ import { db, getDevice, type CurrentMember, type LocalShift, type StationRef } f
 import { validateOpening } from "@/lib/leg-form";
 import { assertRoom, newOutboxRow, OutboxFullError, syncNow } from "@/lib/outbox";
 import { parseCash } from "@/lib/reading";
-import { findOpenShiftOnServer, loadReference, patchBoard } from "@/lib/reference";
+import { findOpenShiftOnServer, loadReference, patchBoard, ReferenceLoadError } from "@/lib/reference";
 import { signedInMember } from "@/lib/session";
 import { routeFor } from "@/lib/shift-merge";
 import { newId } from "@/lib/uuid";
+import { useRecoveringRetry } from "@/lib/use-recovering-retry";
 import { CheckIcon, MeterPhotoCard, OpeningReadings, PumpGrid, StickyAction } from "../../shift-parts";
 import { WorkerHeader } from "../../worker-header";
 
@@ -20,12 +21,16 @@ type Phase =
   | { status: "loading" }
   | { status: "ready"; ref: StationRef; cached: boolean }
   | { status: "no-data" }
-  | { status: "error" };
+  | { status: "error"; temporary: boolean };
 
 export default function ShiftStartPage() {
   const router = useRouter();
   const [me, setMe] = useState<CurrentMember>();
   const [phase, setPhase] = useState<Phase>({ status: "loading" });
+  // Separate from phase on purpose: phase.status === "loading" is the *visible* first-load skeleton,
+  // but a background retry from useRecoveringRetry must not flip phase to "loading" (no flicker — the
+  // error banner stays up throughout). This only drives the hook's single-flight guard.
+  const [inFlight, setInFlight] = useState(false);
   const [pumpId, setPumpId] = useState<string>();
   const [legId, setLegId] = useState<string>();
   const [readings, setReadings] = useState<Record<string, string>>({});
@@ -35,22 +40,33 @@ export default function ShiftStartPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const busy = useRef(false);
+  // A manual "إعادة المحاولة" tap can overlap a background retry already in flight — requestIdRef
+  // makes only the most recently started load() apply its result, so an older response can never put
+  // the error banner back over a newer success (which would hide the form mid-use).
+  const requestIdRef = useRef(0);
 
   const load = useCallback(async (m: CurrentMember) => {
+    const id = ++requestIdRef.current;
+    setInFlight(true);
     try {
       const res = await loadReference(m.stationId);
+      if (requestIdRef.current !== id) return;
       if (res.source === "none") return setPhase({ status: "no-data" });
       // An open shift on the server (e.g. opened on another device) takes the attendant straight to it.
       if (res.source === "server") {
         const open = await findOpenShiftOnServer(m.userId, res.data);
+        if (requestIdRef.current !== id) return;
         if (open) {
           await db.shift.put(open);
           return router.replace("/shift");
         }
       }
       setPhase({ status: "ready", ref: res.data, cached: res.source === "cache" });
-    } catch {
-      setPhase({ status: "error" });
+    } catch (e) {
+      if (requestIdRef.current !== id) return;
+      setPhase({ status: "error", temporary: e instanceof ReferenceLoadError ? e.temporary : false });
+    } finally {
+      if (requestIdRef.current === id) setInFlight(false);
     }
   }, [router]);
 
@@ -64,6 +80,11 @@ export default function ShiftStartPage() {
       await load(m);
     })();
   }, [router, load]);
+
+  useRecoveringRetry(
+    { active: phase.status === "error", temporary: phase.status === "error" && phase.temporary, loading: inFlight },
+    () => { if (me) void load(me); },
+  );
 
   function retry() {
     if (!me) return;

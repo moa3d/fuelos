@@ -1,6 +1,7 @@
 // Station reference data: the pump board (pump_board RPC), station settings and prices.
 // Fetched through RLS/RPC when online and cached in IndexedDB for offline use.
 import { db, type LocalLeg, type LocalShift, type PumpRef, type StationRef } from "./db";
+import { isTemporaryHttpStatus } from "./retry-recovery";
 import type { ServerShift, ServerStatus } from "./shift-merge";
 import { supabase } from "./supabase";
 
@@ -12,8 +13,16 @@ export type ReferenceResult =
   | { source: "cache"; data: StationRef }       // offline or server unreachable: last saved copy
   | { source: "none" };                          // offline and nothing cached yet
 
-/** Thrown when the server answered with an error (not a network problem). */
-export class ReferenceLoadError extends Error {}
+/** Thrown when the server answered with an error (not a network problem — those fall back to cache
+ * instead). `temporary` distinguishes a transient server failure (5xx, 429 — safe to auto-retry) from
+ * a definitive refusal (e.g. the station genuinely isn't visible to this device). */
+export class ReferenceLoadError extends Error {
+  readonly temporary: boolean;
+  constructor(message: string, temporary: boolean) {
+    super(message);
+    this.temporary = temporary;
+  }
+}
 
 function isNetworkError(message: string | undefined): boolean {
   return !navigator.onLine || /fetch|network|abort|timeout/i.test(message ?? "");
@@ -31,18 +40,25 @@ export async function loadReference(stationId: string): Promise<ReferenceResult>
 
   const sb = supabase();
   const signal = () => AbortSignal.timeout(TIMEOUT_MS);
-  const [station, board, prices] = await Promise.all([
-    sb.from("stations").select("name, currency_code, offline_max_ops, cash_tolerance, max_shift_hours")
-      .eq("id", stationId).abortSignal(signal()).maybeSingle(),
-    sb.rpc("pump_board", { p_station: stationId }).abortSignal(signal()),
-    sb.from("prices").select("product_id, price, effective_at").eq("station_id", stationId).abortSignal(signal()),
-  ]);
+  let results;
+  try {
+    results = await Promise.all([
+      sb.from("stations").select("name, currency_code, offline_max_ops, cash_tolerance, max_shift_hours")
+        .eq("id", stationId).abortSignal(signal()).maybeSingle(),
+      sb.rpc("pump_board", { p_station: stationId }).abortSignal(signal()),
+      sb.from("prices").select("product_id, price, effective_at").eq("station_id", stationId).abortSignal(signal()),
+    ]);
+  } catch {
+    // the request never completed at all — same treatment as a detected network error
+    return fromCache();
+  }
+  const [station, board, prices] = results;
   const failed = [station, board, prices].find((r) => r.error);
   if (failed?.error) {
     if (isNetworkError(failed.error.message)) return fromCache();
-    throw new ReferenceLoadError(failed.error.message);
+    throw new ReferenceLoadError(failed.error.message, isTemporaryHttpStatus(failed.status));
   }
-  if (!station.data) throw new ReferenceLoadError("station not visible");
+  if (!station.data) throw new ReferenceLoadError("station not visible", false);
 
   const data: StationRef = {
     stationId,
