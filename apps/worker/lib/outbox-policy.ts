@@ -58,3 +58,80 @@ export function parseDetail(details: string | null | undefined): Record<string, 
   }
   return { detail: details };
 }
+
+// ---------- reconnect: "online" and other successes must unblock a network backoff, never a server one ----------
+
+/** A failure never reached the server at all (status 0: our own timeout abort or a real network error) —
+ * the only kind of failure that reconnecting can actually disprove. A 5xx/429 came FROM the server, so
+ * reconnecting tells us nothing new about it; its backoff is left alone. */
+export function isNetworkFailure(f: RpcFailure): boolean {
+  return f.status === 0;
+}
+
+/** The slice of an outbox row that sendInOrder's queue decisions need — mirrors OutboxRow (db.ts)
+ * without the Dexie-only fields, so the queue logic is testable without IndexedDB. */
+export type QueueRow = {
+  seq: number;
+  status: "pending" | "sent" | "failed_permanent" | "cancelled";
+  nextAttemptAt?: string;
+  lastFailureWasNetwork?: boolean;
+};
+
+/** Mirrors outbox.ts's sendInOrder loop: the first row (in seq/FIFO order) that is neither sent,
+ * cancelled, nor still waiting out a backoff — or undefined if the queue is empty, finished, or the
+ * head row is stopped (failed_permanent) or still waiting. Never skips ahead of a blocked row. */
+export function nextRowToSend(rows: QueueRow[], nowMs: number): QueueRow | undefined {
+  for (const row of rows) {
+    if (row.status === "sent" || row.status === "cancelled") continue;
+    if (row.status === "failed_permanent") return undefined;
+    const wait = row.nextAttemptAt ? Date.parse(row.nextAttemptAt) - nowMs : 0;
+    if (wait > 0) return undefined;
+    return row;
+  }
+  return undefined;
+}
+
+/** At most one early retry per reconnect signal, and never more than one every minGapMs — a flapping
+ * connection (repeated online/offline, or repeated unrelated successes) must not turn backoff into a
+ * retry storm. */
+export function canRetryOnReconnect(lastAtMs: number | undefined, nowMs: number, minGapMs = 10_000): boolean {
+  return lastAtMs === undefined || nowMs - lastAtMs >= minGapMs;
+}
+
+export type ReconnectOutcome = { cleared: boolean; clearedSeqs: number[] };
+
+/**
+ * The decision behind "online" firing, or any other request succeeding while a row waits: if the
+ * throttle allows it and some pending row's last failure was network/timeout (never a server error),
+ * clear that row's wait (attempts is untouched — a repeat failure still backs off further) so the next
+ * send attempt goes right away instead of waiting out a schedule computed while unreachable.
+ */
+export function reconnectRetry(
+  rows: QueueRow[], lastRetryAtMs: number | undefined, nowMs: number, minGapMs = 10_000,
+): ReconnectOutcome {
+  if (!canRetryOnReconnect(lastRetryAtMs, nowMs, minGapMs)) return { cleared: false, clearedSeqs: [] };
+  const eligible = rows.filter((r) => r.status === "pending" && r.nextAttemptAt !== undefined && r.lastFailureWasNetwork === true);
+  if (eligible.length === 0) return { cleared: false, clearedSeqs: [] };
+  return { cleared: true, clearedSeqs: eligible.map((r) => r.seq) };
+}
+
+// ---------- run()'s getSession guard: a timeout must not silently wait for the next external trigger ----------
+
+/** run() gives up on getSession() after this long and tries again on its own, rather than only on the
+ * next online/focus/visibility/timer trigger. */
+export const GET_SESSION_TIMEOUT_RETRY_MS = 5_000;
+
+export type SessionOutcome = { ok: true; userId: string } | { ok: false; retryMs?: number };
+
+/**
+ * What run() does after awaiting getSession(): `rejected` is true only when the promise rejected
+ * (the 5 s timeout, or any other failure to get an answer) — that case schedules its own retry. A
+ * resolved "no session" (genuinely signed out) is a normal, different outcome: nothing to retry.
+ */
+export function sessionOutcome(
+  data: { session: { user: { id: string } } | null } | undefined, rejected: boolean,
+): SessionOutcome {
+  if (rejected) return { ok: false, retryMs: GET_SESSION_TIMEOUT_RETRY_MS };
+  const userId = data?.session?.user.id;
+  return userId ? { ok: true, userId } : { ok: false };
+}

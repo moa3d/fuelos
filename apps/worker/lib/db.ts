@@ -24,6 +24,8 @@ export type OutboxRow = {
   attempts: number;
   status: "pending" | "sent" | "failed_permanent" | "cancelled";
   nextAttemptAt?: string;          // backoff after a network/server failure
+  lastFailureWasNetwork?: boolean; // true only for a status-0 (network/timeout) failure — never a server error;
+                                    // lets a reconnect signal clear nextAttemptAt without touching a 5xx/429 backoff
   lastError?: string;              // raw error text, for support (never shown to the user)
   lastErrorCode?: string;          // FUELOS_* code of a permanent failure
   lastErrorDetail?: Record<string, unknown>;
