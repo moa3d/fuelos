@@ -38,15 +38,24 @@ export function shouldSubmitCode(code: string, lastSubmitted: string | null): bo
   return /^\d{6}$/.test(code) && code !== lastSubmitted;
 }
 
-/** Validates a `?next=` redirect target (the code screen's "where to go once verified"): only a plain
- * in-app path starting with a single `/` is accepted — never an absolute URL, a protocol-relative
- * `//host/...` or `/\host/...` (browsers still resolve these as off-site), or a `javascript:`/`data:`
- * scheme. Anything else falls back to `fallback`, so this page can never become an open redirect. */
+/** Validates a `?next=` redirect target (the code screen's "where to go once verified"). A prefix check
+ * alone is not enough — a browser's URL parser strips tabs/newlines and treats `\` as `/` for a special
+ * scheme BEFORE resolving, so `"/\t/evil.example"` looks like an in-app path by its first character yet
+ * still resolves off-site. Instead this resolves `next` exactly as the browser would (against a fixed,
+ * meaningless base) and compares the ORIGIN that comes out — only a same-origin result is accepted.
+ * Anything else (an absolute URL, a protocol-relative host, a javascript:/data: scheme, or any of the
+ * control-character tricks that produce one once parsed) falls back, so this can never become an open
+ * redirect. */
 export function safeRedirectPath(next: string | null, fallback: string): string {
-  if (!next) return fallback;
-  if (!next.startsWith("/")) return fallback;
-  if (next.startsWith("//") || next.startsWith("/\\") || next.startsWith("\\")) return fallback;
-  return next;
+  if (!next || !next.startsWith("/")) return fallback;
+  const base = "http://fuelos-internal.invalid";
+  try {
+    const resolved = new URL(next, base);
+    if (resolved.origin !== base) return fallback;
+    return resolved.pathname + resolved.search + resolved.hash;
+  } catch {
+    return fallback;
+  }
 }
 
 export type MfaFactorSummary = { id: string; friendlyName: string | null; status: "verified" | "unverified" };

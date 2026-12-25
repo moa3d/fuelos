@@ -186,6 +186,11 @@ test("safeRedirectPath: a backslash variant some browsers still treat as protoco
   assert.equal(safeRedirectPath("\\/evil.example", "/dashboard"), "/dashboard");
 });
 
+test("safeRedirectPath: a leading tab or newline before the backslash/slash trick is rejected too — the URL parser strips these before resolving, so a prefix check alone is not enough", () => {
+  assert.equal(safeRedirectPath("/\t/evil.example", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("/\n\\evil.example", "/dashboard"), "/dashboard");
+});
+
 test("safeRedirectPath: a javascript: or data: URL is rejected", () => {
   assert.equal(safeRedirectPath("javascript:alert(1)", "/dashboard"), "/dashboard");
   assert.equal(safeRedirectPath("data:text/html,<script>alert(1)</script>", "/dashboard"), "/dashboard");
