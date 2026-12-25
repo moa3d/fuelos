@@ -69,7 +69,7 @@ test("stationsOverviewTotals: a station with sales off contributes nothing and i
   const [total] = stationsOverviewTotals(rows);
   assert.equal(total.liters, "100", "the off station's null must not be treated as 0 and added in");
   assert.equal(total.amount, "500000");
-  assert.deepEqual(total.excludedStationNames, ["محطة الشام"]);
+  assert.deepEqual(total.excludedStationNames, ["محطة الشام — دمشق"]);
 });
 
 // ---- stationLabel: two stations with the same name are distinguishable ----

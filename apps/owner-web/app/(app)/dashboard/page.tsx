@@ -1,7 +1,7 @@
 "use client";
 // O1 — لوحة القيادة (design/screens/O1.png). Most critical first: alerts, then KPIs, then detail.
 // Amounts come from the server (shift_summary, tank_book_levels, approvals, ledger); see lib/dashboard.ts.
-import { fillsText, formatDay, formatMoney, formatNumber, formatTime, FEATURE_DISABLED_MESSAGE, retryRead } from "@fuelos/core";
+import { fillsTextGenitive, formatDay, formatMoney, formatNumber, formatTime, FEATURE_DISABLED_MESSAGE, retryRead } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge, type BadgeTone } from "@fuelos/ui";
 import { useEffect, useRef, useState } from "react";
 import { MeterPhotos, type DisplayShot } from "@/components/MeterPhotos";
@@ -218,7 +218,7 @@ function Kpis({ data, money, canSeeFinance, period, salesOn, accountingOn }: {
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       {salesOn ? (
         <Kpi title={`المبيعات · ${PERIOD_WORD[period]}`} value={money(s.meter_sales)}
-          note={`${formatNumber(Math.round(Number(s.liters)))} لتر من العدادات${openFills > 0n ? ` · + ${money(openFills)} في ${fillsText(s.recorded_open_fills_count)} على مضخات مفتوحة` : ""}`} />
+          note={`${formatNumber(Math.round(Number(s.liters)))} لتر من العدادات${openFills > 0n ? ` · + ${money(openFills)} في ${fillsTextGenitive(s.recorded_open_fills_count)} على مضخات مفتوحة` : ""}`} />
       ) : <SectionLockedKpi title={`المبيعات · ${PERIOD_WORD[period]}`} />}
       {!accountingOn ? (
         <SectionLockedKpi title="الربح التقديري" />

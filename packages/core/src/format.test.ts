@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fillsText, formatLiters, formatMoney, formatNumber } from "./format.ts";
+import { fillsText, fillsTextGenitive, formatLiters, formatMoney, formatNumber } from "./format.ts";
 
 test("formatMoney: grouped integer, hides .00, keeps real cents", () => {
   assert.equal(formatMoney("1250000"), "1,250,000 ل.س");
@@ -29,4 +29,11 @@ test("fillsText: Arabic number agreement — واحدة / تان / 3-10 plural /
   assert.equal(fillsText(10), "10 تعبئات");
   assert.equal(fillsText(11), "11 تعبئة");
   assert.equal(fillsText(0), "0 تعبئة");
+});
+
+test("fillsTextGenitive: the dual takes «تعبئتين» after a preposition (في/من/على); everything else is case-invariant", () => {
+  assert.equal(fillsTextGenitive(2), "تعبئتين");
+  assert.equal(fillsTextGenitive(1), fillsText(1));
+  assert.equal(fillsTextGenitive(3), fillsText(3));
+  assert.equal(fillsTextGenitive(11), fillsText(11));
 });

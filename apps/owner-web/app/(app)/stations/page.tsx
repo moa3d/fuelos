@@ -153,7 +153,7 @@ function Totals({ rows }: { rows: StationOverviewRow[] }) {
           </div>
           {t.excludedStationNames.length > 0 && (
             <p className="text-body-small-12 text-text-secondary">
-              المجموع لا يشمل محطة {t.excludedStationNames.join("، محطة ")}.
+              المجموع لا يشمل {t.excludedStationNames.join("، ")}.
             </p>
           )}
         </div>

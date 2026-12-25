@@ -45,14 +45,15 @@ export function parseStationsOverview(rows: unknown[]): StationOverviewRow[] {
 export type CurrencyTotal = { currencyCode: string; liters: string; amount: string; excludedStationNames: string[] };
 
 /** One total per currency — never adds two different currencies together. A station whose sales
- * section is off contributes nothing (not 0) and is named in excludedStationNames instead, so the page
- * can say «المجموع لا يشمل محطة …». */
+ * section is off contributes nothing (not 0) and is named (via stationLabel, so two excluded stations
+ * sharing a name still read differently) in excludedStationNames instead, so the page can say «المجموع
+ * لا يشمل …». */
 export function stationsOverviewTotals(rows: StationOverviewRow[]): CurrencyTotal[] {
   const byCurrency = new Map<string, { liters: bigint; amount: bigint; excluded: string[] }>();
   for (const r of rows) {
     const bucket = byCurrency.get(r.currencyCode) ?? { liters: 0n, amount: 0n, excluded: [] };
     if (r.soldLiters === null || r.soldAmount === null) {
-      bucket.excluded.push(r.stationName);
+      bucket.excluded.push(stationLabel(r));
     } else {
       bucket.liters += litersMilli(r.soldLiters);
       bucket.amount += cents(r.soldAmount);
