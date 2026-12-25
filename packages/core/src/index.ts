@@ -3,7 +3,7 @@ export {
   errorMessage, loginErrorMessage, attemptsLeftText, isKnownError, dataError,
   FALLBACK_MESSAGE, LOGIN_NETWORK_MESSAGE, LOGIN_UNAVAILABLE_MESSAGE, PUMP_TAKEN_OFFLINE_MESSAGE, type ErrorDetail,
 } from "./errors.ts";
-export { formatNumber, formatMoney, formatLiters, formatTime, formatDay } from "./format.ts";
+export { formatNumber, formatMoney, formatLiters, formatTime, formatDay, fillsText, fillsTextGenitive } from "./format.ts";
 export { latestResult, nextKeysetCursor } from "./async-guard.ts";
 export { saleStatusLabel, saleStatusTone } from "./sale-status.ts";
 export { authErrorMessage, AUTH_NETWORK_MESSAGE, AUTH_FALLBACK_MESSAGE } from "./auth-errors.ts";

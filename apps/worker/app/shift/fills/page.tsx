@@ -10,10 +10,10 @@ import { useEffect, useRef, useState } from "react";
 import { centsToString } from "@/lib/money";
 import { loadMyFills, type FillsPeriod } from "@/lib/my-fills-data";
 import {
-  pendingFillsCount, resolveFillsTabStatus, type MyFillsRow, type MyFillsTotals,
+  pendingFillsCount, pendingFillsNote, resolveFillsTabStatus, type MyFillsRow, type MyFillsTotals,
 } from "@/lib/my-fills-rules";
 import { milliToString } from "@/lib/sale-math";
-import { fillStatusLabel, salesOfShift, shiftFillsTotals, type LocalSale } from "@/lib/sales";
+import { fillStatusLabel, refusedFillsNote, salesOfShift, shiftFillsTotals, type LocalSale } from "@/lib/sales";
 import { signedInMember } from "@/lib/session";
 import { useOnline } from "@/lib/use-online";
 import { useLiveShift, useOutbox } from "@/lib/use-sync";
@@ -29,7 +29,7 @@ export default function MyFillsPage() {
   const [tab, setTab] = useState<Tab>("shift");
   const online = useOnline();
   const outbox = useOutbox(me?.userId);
-  const { shift } = useLiveShift(me?.userId);
+  const { shift, loaded: shiftLoaded } = useLiveShift(me?.userId);
 
   useEffect(() => {
     (async () => {
@@ -58,7 +58,7 @@ export default function MyFillsPage() {
         </div>
 
         {tab === "shift" ? (
-          <ShiftTab sales={shiftSales} />
+          <ShiftTab sales={shiftSales} loaded={Boolean(me) && shiftLoaded} />
         ) : (
           <ServerTab key={tab} stationId={me?.stationId} period={tab} online={online} pendingCount={pendingCount} />
         )}
@@ -68,16 +68,22 @@ export default function MyFillsPage() {
 }
 
 // ---------- «هذه المناوبة»: local only, from the outbox — never waits for the network ----------
-function ShiftTab({ sales }: { sales: LocalSale[] }) {
+function ShiftTab({ sales, loaded }: { sales: LocalSale[]; loaded: boolean }) {
   const [openId, setOpenId] = useState<string>();
   const totals = shiftFillsTotals(sales);
   const refusedCount = sales.filter((s) => s.status === "failed_permanent").length;
+
+  // Until the device's own shift/outbox data has actually loaded, `sales` is just the default empty
+  // array — showing "no fills yet" here would be a false empty state, not a real answer.
+  if (!loaded) {
+    return <div aria-busy className="h-40 animate-pulse rounded-lg bg-surface-card" />;
+  }
 
   return (
     <div className="flex flex-col gap-3">
       <SummaryCard fills={totals.fills} liters={formatLiters(milliToString(totals.litersMilli))} amount={formatMoney(centsToString(totals.amountCents))} />
       {refusedCount > 0 && (
-        <p className="text-body-small-12 text-status-danger-700">{refusedCount} تعبئة مرفوضة غير محسوبة أعلاه</p>
+        <p className="text-body-small-12 text-status-danger-700">{refusedFillsNote(refusedCount)}</p>
       )}
       {sales.length === 0 ? (
         <p className="rounded-lg bg-surface-card p-4 text-body-regular-14 text-text-secondary">لم تُسجَّل تعبئات في هذه المناوبة بعد</p>
@@ -198,7 +204,7 @@ function ServerTab({ stationId, period, online, pendingCount }: {
     <div className="flex flex-col gap-3">
       <SummaryCard fills={totals?.fills ?? 0} liters={formatLiters(totals?.liters ?? "0")} amount={formatMoney(totals?.amount ?? "0")} />
       {pendingCount > 0 && (
-        <p className="text-body-small-12 text-status-warning-700">{pendingCount} تعبئات لم تُرسل بعد وغير محسوبة هنا</p>
+        <p className="text-body-small-12 text-status-warning-700">{pendingFillsNote(pendingCount)}</p>
       )}
       {state.status === "empty" ? (
         <p className="rounded-lg bg-surface-card p-4 text-body-regular-14 text-text-secondary">لا توجد تعبئات في هذه الفترة</p>

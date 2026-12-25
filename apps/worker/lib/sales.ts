@@ -67,6 +67,15 @@ export function shiftFillsTotals(sales: LocalSale[]): { fills: number; litersMil
   };
 }
 
+/** «تعبئة واحدة مرفوضة...» / «تعبئتان مرفوضتان...» / «N تعبئات مرفوضة...» (3–10) / «N تعبئة مرفوضة...»
+ * (11+) — full Arabic number + adjective agreement for the refused-fills banner. */
+export function refusedFillsNote(n: number): string {
+  if (n === 1) return "تعبئة واحدة مرفوضة غير محسوبة أعلاه";
+  if (n === 2) return "تعبئتان مرفوضتان غير محسوبتين أعلاه";
+  if (n >= 3 && n <= 10) return `${n} تعبئات مرفوضة غير محسوبة أعلاه`;
+  return `${n} تعبئة مرفوضة غير محسوبة أعلاه`;
+}
+
 /** The current-shift tab's status label. `cancelled` never reaches a displayed row — salesOfShift
  * already filters it out — but the parameter stays the full OutboxRow status so callers don't need
  * a separate narrowed type just to pass LocalSale.status through. */

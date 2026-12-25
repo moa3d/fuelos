@@ -62,3 +62,12 @@ export function pendingFillsCount(rows: Iterable<{ rpc: string; status: string }
   for (const r of rows) if (r.rpc === "record_sale" && r.status === "pending") n++;
   return n;
 }
+
+/** «تعبئة واحدة لم تُرسل...» / «تعبئتان لم تُرسلا...» / «N تعبئات لم تُرسل...» (3–10) / «N تعبئة لم
+ * تُرسل...» (11+) — full Arabic number + verb/adjective agreement for the pending-fills note. */
+export function pendingFillsNote(n: number): string {
+  if (n === 1) return "تعبئة واحدة لم تُرسل بعد وغير محسوبة هنا";
+  if (n === 2) return "تعبئتان لم تُرسلا بعد وغير محسوبتين هنا";
+  if (n >= 3 && n <= 10) return `${n} تعبئات لم تُرسل بعد وغير محسوبة هنا`;
+  return `${n} تعبئة لم تُرسل بعد وغير محسوبة هنا`;
+}

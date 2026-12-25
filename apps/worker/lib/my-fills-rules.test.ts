@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nextKeysetCursor, saleStatusLabel, saleStatusTone } from "@fuelos/core";
 import {
-  parseMyFillsResponse, pendingFillsCount, resolveFillsTabStatus,
+  parseMyFillsResponse, pendingFillsCount, pendingFillsNote, resolveFillsTabStatus,
 } from "./my-fills-rules.ts";
 
 /** A test-only stand-in for my_fills()/attendant_fills()'s own ordering and WHERE clause:
@@ -77,6 +77,14 @@ test("pendingFillsCount: only pending record_sale rows count — sent/failed/oth
 
 test("pendingFillsCount: nothing pending → 0", () => {
   assert.equal(pendingFillsCount([]), 0);
+});
+
+test("pendingFillsNote: Arabic number + adjective/verb agreement for the pending-fills note", () => {
+  assert.equal(pendingFillsNote(1), "تعبئة واحدة لم تُرسل بعد وغير محسوبة هنا");
+  assert.equal(pendingFillsNote(2), "تعبئتان لم تُرسلا بعد وغير محسوبتين هنا");
+  assert.equal(pendingFillsNote(3), "3 تعبئات لم تُرسل بعد وغير محسوبة هنا");
+  assert.equal(pendingFillsNote(10), "10 تعبئات لم تُرسل بعد وغير محسوبة هنا");
+  assert.equal(pendingFillsNote(11), "11 تعبئة لم تُرسل بعد وغير محسوبة هنا");
 });
 
 test("paging via nextKeysetCursor walks the whole dataset with no gaps or repeats, including same-timestamp rows", () => {

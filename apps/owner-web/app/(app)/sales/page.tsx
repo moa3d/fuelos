@@ -2,7 +2,7 @@
 // O3 — المبيعات والمضخات والمناوبات (design/screens/O3.png). List of the period's shifts on the right (each with its
 // pumps — a shift can span several), the selected shift with its numbers on the left. Decisions are made in O7:
 // the buttons here open the request there. All totals come from shift_summary() on the server.
-import { formatDay, formatMoney, formatNumber, formatTime } from "@fuelos/core";
+import { fillsText, formatDay, formatMoney, formatNumber, formatTime } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge } from "@fuelos/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -259,7 +259,7 @@ function DetailBody({ shift, d, list, money, now }: { shift: ShiftListRow; d: Sh
       {isOpen && (
         <AlertBanner tone="info" title="المناوبة ما زالت مفتوحة">
           مبيعات المضخة الحالية تُحسب من العداد عند إغلاقها.
-          {open.count > 0 && ` سُجّلت عليها ${open.count} تعبئات بقيمة ${money(open.cents)}.`}
+          {open.count > 0 && ` سُجّلت عليها ${fillsText(open.count)} بقيمة ${money(open.cents)}.`}
         </AlertBanner>
       )}
 

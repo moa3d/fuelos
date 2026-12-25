@@ -11,6 +11,7 @@ import { supabase } from "@/lib/supabase";
 import type { SectionKey } from "@fuelos/core";
 import { featureGate, sectionForPath, type FeatureState } from "@/lib/features-rules";
 import { loadMyFeatures } from "@/lib/features-data";
+import { hasMultipleStations } from "@/lib/stations-overview-rules";
 import { LockedSection } from "@/components/LockedSection";
 import { OfficeContext } from "./office-context";
 
@@ -142,6 +143,11 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
   // Compute the content area gate for the current route.
   const contentGate = featureGate(featuresState, state.stationId, sectionForPath(pathname));
 
+  // «كل محطاتي» only when there's more than one station to look across; at the top of the nav.
+  const nav = hasMultipleStations(state.memberships.length)
+    ? [{ href: "/stations", label: "كل محطاتي", ready: true }, ...NAV]
+    : NAV;
+
   const value = {
     userId: state.userId,
     memberships: state.memberships,
@@ -188,7 +194,7 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
 
           <nav aria-label="الأقسام" className="flex-1 overflow-y-auto px-3">
             <ul className="flex flex-col gap-1">
-              {NAV.map((item) => {
+              {nav.map((item) => {
                 const active = pathname.startsWith(item.href);
                 const itemGate = featureGate(featuresState, state.stationId, sectionForPath(item.href));
                 const isLocked = itemGate === "locked";

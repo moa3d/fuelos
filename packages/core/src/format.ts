@@ -36,6 +36,23 @@ export function formatLiters(value: string): string {
   return `${sign}${grouped}${fracPart}`;
 }
 
+/** «تعبئة واحدة» / «تعبئتان» / «N تعبئات» (3–10) / «N تعبئة» (0, 11+) — Arabic number agreement for
+ * "fill", shared by every fills-count note in both the worker and owner apps. */
+export function fillsText(n: number): string {
+  if (n === 1) return "تعبئة واحدة";
+  if (n === 2) return "تعبئتان";
+  if (n >= 3 && n <= 10) return `${n} تعبئات`;
+  return `${n} تعبئة`;
+}
+
+/** Same as fillsText, but the dual takes its genitive form («تعبئتين») — after a preposition like «في»
+ * or «من». The 1 / 3–10 / 11+ forms don't show case marking in ordinary written Arabic, so only the
+ * dual actually differs from fillsText. */
+export function fillsTextGenitive(n: number): string {
+  if (n === 2) return "تعبئتين";
+  return fillsText(n);
+}
+
 /** HH:MM in the device's local time, Latin digits. */
 export function formatTime(value: string | Date): string {
   return timeFmt.format(typeof value === "string" ? new Date(value) : value);

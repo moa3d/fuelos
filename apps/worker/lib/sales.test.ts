@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OutboxRow } from "./db.ts";
-import { fillStatusLabel, nonCashCents, salesOfShift, shiftFillsTotals, sumBy, type LocalSale } from "./sales.ts";
+import { fillStatusLabel, nonCashCents, refusedFillsNote, salesOfShift, shiftFillsTotals, sumBy, type LocalSale } from "./sales.ts";
 
 function row(overrides: Partial<OutboxRow> & { id: string }): OutboxRow {
   return {
@@ -70,6 +70,14 @@ test("salesOfShift: a row from before these fields existed defaults safely, not 
   assert.equal(s.pumpNumber, 0);
   assert.equal(s.productName, "");
   assert.equal(s.unitPriceCents, 0n);
+});
+
+test("refusedFillsNote: Arabic number + adjective agreement for the refused-fills banner", () => {
+  assert.equal(refusedFillsNote(1), "تعبئة واحدة مرفوضة غير محسوبة أعلاه");
+  assert.equal(refusedFillsNote(2), "تعبئتان مرفوضتان غير محسوبتين أعلاه");
+  assert.equal(refusedFillsNote(3), "3 تعبئات مرفوضة غير محسوبة أعلاه");
+  assert.equal(refusedFillsNote(10), "10 تعبئات مرفوضة غير محسوبة أعلاه");
+  assert.equal(refusedFillsNote(11), "11 تعبئة مرفوضة غير محسوبة أعلاه");
 });
 
 test("fillStatusLabel: the three states the current-shift tab shows", () => {

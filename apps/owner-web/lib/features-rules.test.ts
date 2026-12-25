@@ -60,6 +60,10 @@ test("sectionForPath: /support → null (always available)", () => {
   assert.equal(sectionForPath("/support"), null);
 });
 
+test("sectionForPath: /stations → null (the all-stations page ignores the current station's gates)", () => {
+  assert.equal(sectionForPath("/stations"), null);
+});
+
 // ---- featureGate ----
 
 const readyS1: FeatureState = {

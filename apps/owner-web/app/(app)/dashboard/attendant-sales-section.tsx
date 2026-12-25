@@ -10,6 +10,7 @@ import { AlertBanner, Button, cx, StatusBadge } from "@fuelos/ui";
 import { useEffect, useRef, useState } from "react";
 import { loadAttendantFillsPage, loadAttendantTotals } from "@/lib/attendant-sales-data";
 import { absLitersString, unrecordedClass, type AttendantFillRow, type AttendantTotalRow } from "@/lib/attendant-sales-rules";
+import { METHOD_LABEL, type Method } from "@/lib/shift-report";
 
 type Load =
   | { status: "loading" }
@@ -54,7 +55,7 @@ export function AttendantSalesSection({ stationId, from, to, money }: {
     <section className="rounded-lg bg-surface-card p-6 shadow-card">
       <h2 className="mb-1 text-heading-h2-20">مبيعات العمال</h2>
       <p className="mb-4 text-body-small-12 text-text-secondary">
-        «غير مسجّل» موجب يعني لترات باعها العامل ولم تُسجَّل بعد؛ سالب يعني تسجيلاً أكثر من قراءة العداد — عادة تصحيح لاحق، وليس بالضرورة خطأ.
+        «غير مسجّل»: لترات خرجت من المضخة ولم يسجّلها العامل.
       </p>
 
       {load.status === "loading" && (
@@ -70,28 +71,41 @@ export function AttendantSalesSection({ stationId, from, to, money }: {
       {load.status === "empty" && <p className="text-body-regular-14 text-text-secondary">لا توجد مناوبات في هذه الفترة</p>}
       {load.status === "ready" && (
         <div className="flex flex-col gap-2">
-          <div className="hidden grid-cols-5 gap-2 border-b border-border-default pb-2 text-body-small-12 text-text-secondary md:grid">
-            <span>العامل</span><span>التعبئات</span><span>اللترات</span><span>غير مسجّل</span><span>المبلغ</span>
+          {load.rows.some((r) => unrecordedClass(r.unrecordedLiters) === "negative") && (
+            <p className="text-body-small-12 text-text-secondary">
+              قيمة سالبة في «غير مسجّل» تعني تسجيلاً أكثر من قراءة العداد — عادة تصحيح لاحق، وليس بالضرورة خطأ.
+            </p>
+          )}
+          <div className="hidden grid-cols-[1fr_auto_auto_auto_auto_16px] gap-2 border-b border-border-default pb-2 text-body-small-12 text-text-secondary md:grid">
+            <span>العامل</span><span>التعبئات</span><span>اللترات</span><span>غير مسجّل</span><span>المبلغ</span><span aria-hidden />
           </div>
-          {load.rows.map((r) => (
-            <div key={r.attendantId} className="rounded-md border border-border-default p-3 md:border-0 md:border-b md:p-2">
-              <div className="flex flex-col gap-2 md:grid md:grid-cols-5 md:items-center">
-                <button type="button" onClick={() => setOpenAttendant(openAttendant === r.attendantId ? undefined : r.attendantId)}
-                  className="flex min-h-11 flex-wrap items-center gap-2 text-start text-body-strong-14">
-                  {r.displayName}
-                  {r.openShifts > 0 && <StatusBadge tone="info">مناوبة مفتوحة</StatusBadge>}
-                  {!r.isActive && <StatusBadge tone="warning">غير نشط</StatusBadge>}
+          {load.rows.map((r) => {
+            const open = openAttendant === r.attendantId;
+            const panelId = `attendant-fills-panel-${r.attendantId}`;
+            return (
+              <div key={r.attendantId} className="rounded-md border border-border-default md:border-0 md:border-b">
+                <button type="button" onClick={() => setOpenAttendant(open ? undefined : r.attendantId)}
+                  aria-expanded={open} aria-controls={panelId}
+                  className="flex w-full flex-col gap-2 rounded-md p-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-brand-primary-50 md:grid md:grid-cols-[1fr_auto_auto_auto_auto_16px] md:items-center md:p-2">
+                  <span className="flex min-h-11 flex-wrap items-center gap-2 text-body-strong-14">
+                    {r.displayName}
+                    {r.openShifts > 0 && <StatusBadge tone="info">مناوبة مفتوحة</StatusBadge>}
+                    {!r.isActive && <StatusBadge tone="warning">غير نشط</StatusBadge>}
+                  </span>
+                  <LabeledValue label="التعبئات" value={String(r.fills)} />
+                  <LabeledValue label="اللترات" value={`${formatLiters(r.soldLiters)} لتر`} />
+                  <UnrecordedCell value={r.unrecordedLiters} openShifts={r.openShifts} />
+                  <LabeledValue label="المبلغ" value={money(r.soldAmount)} strong />
+                  <ChevronIcon open={open} />
                 </button>
-                <LabeledValue label="التعبئات" value={String(r.fills)} />
-                <LabeledValue label="اللترات" value={`${formatLiters(r.soldLiters)} لتر`} />
-                <UnrecordedCell value={r.unrecordedLiters} openShifts={r.openShifts} />
-                <LabeledValue label="المبلغ" value={money(r.soldAmount)} strong />
+                {open && (
+                  <div id={panelId}>
+                    <AttendantFillsPanel stationId={stationId} attendantId={r.attendantId} from={from} to={to} money={money} />
+                  </div>
+                )}
               </div>
-              {openAttendant === r.attendantId && (
-                <AttendantFillsPanel stationId={stationId} attendantId={r.attendantId} from={from} to={to} money={money} />
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>
@@ -106,6 +120,16 @@ function LabeledValue({ label, value, strong }: { label: string; value: string; 
       <span className="text-label-11 text-text-secondary md:hidden">{label}</span>
       <span className={strong ? "text-body-strong-14" : "text-body-regular-14"}>{value}</span>
     </div>
+  );
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round"
+      className={cx("mx-auto shrink-0 text-text-secondary transition-transform", open && "rotate-180")}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
   );
 }
 
@@ -176,9 +200,12 @@ function AttendantFillsPanel({ stationId, attendantId, from, to, money }: {
           <ul className="flex flex-col gap-2">
             {load.rows.map((r) => (
               <li key={r.saleId} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-card p-2 text-body-small-12">
-                <span>{formatDay(r.filledAt)} {formatTime(r.filledAt)} · مضخة {r.pumpNumber} · {r.productName}{r.companyName ? ` · ${r.companyName}` : ""}</span>
-                <span className="flex items-center gap-2">
-                  {formatLiters(r.liters)} لتر · {money(r.amount)}
+                <span>
+                  {formatDay(r.filledAt)} {formatTime(r.filledAt)} · مضخة {r.pumpNumber} · {r.productName}{r.companyName ? ` · ${r.companyName}` : ""}
+                  {r.invoiceNumber !== null && ` · فاتورة ${r.invoiceNumber}`}
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {formatLiters(r.liters)} لتر · {money(r.amount)} · {METHOD_LABEL[r.method as Method] ?? r.method}
                   <StatusBadge tone={saleStatusTone(r.status)}>{saleStatusLabel(r.status)}</StatusBadge>
                 </span>
               </li>
