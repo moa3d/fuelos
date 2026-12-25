@@ -17,9 +17,16 @@ test("latestResult: requests arriving in order just update normally", () => {
   assert.deepEqual(shown, { id: 2, value: "B" });
 });
 
-test("latestResult: a repeat of the current id is accepted (not treated as older)", () => {
+test("latestResult: a repeat of the current id is accepted (not treated as older) — the same request's later update wins", () => {
   const shown = latestResult({ id: 3, value: "x" }, { id: 3, value: "y" });
-  assert.deepEqual(shown, { id: 3, value: "x" }, "a strictly-greater id is required to replace the shown one");
+  assert.deepEqual(shown, { id: 3, value: "y" }, "only a strictly LOWER id is rejected; an equal id's later update must replace the shown one");
+});
+
+test("latestResult: one request's own sequence (dispatch 'loading', then its real result) must not get stuck on 'loading'", () => {
+  // this is exactly how a loader uses it: the same id fires once for "loading", then again for the result
+  let shown = latestResult(undefined, { id: 1, value: "loading" });
+  shown = latestResult(shown, { id: 1, value: "ready" });
+  assert.deepEqual(shown, { id: 1, value: "ready" }, "the result must win over its own earlier loading state");
 });
 
 test("nextKeysetCursor: taken from the last row of the current page", () => {

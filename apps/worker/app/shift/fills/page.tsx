@@ -3,7 +3,7 @@
 // «هذه المناوبة» is entirely local (the outbox IS the proof of the sale) — it must never wait for the
 // network. The other two tabs call my_fills() and need the server; offline, they say so and the
 // current-shift tab stays usable regardless.
-import { formatLiters, formatMoney, saleStatusLabel, saleStatusTone } from "@fuelos/core";
+import { formatDay, formatLiters, formatMoney, formatTime, nextKeysetCursor, saleStatusLabel, saleStatusTone } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge } from "@fuelos/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -94,9 +94,13 @@ function ShiftTab({ sales }: { sales: LocalSale[] }) {
               </button>
               {openId === s.saleId && (
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border-default p-3 text-body-small-12 text-text-secondary">
-                  <dt>الطريقة</dt><dd>{METHOD_LABEL[s.method] ?? s.method}</dd>
+                  <dt>الوقت</dt><dd>{formatTime(s.createdAt)}</dd>
+                  {s.pumpNumber > 0 && (<><dt>المضخة</dt><dd>{s.pumpNumber}</dd></>)}
+                  {s.productName && (<><dt>الوقود</dt><dd>{s.productName}</dd></>)}
                   <dt>اللترات</dt><dd>{formatLiters(milliToString(s.litersMilli))}</dd>
+                  {s.unitPriceCents > 0n && (<><dt>سعر اللتر</dt><dd>{formatMoney(centsToString(s.unitPriceCents))}</dd></>)}
                   <dt>المبلغ</dt><dd>{formatMoney(centsToString(s.amountCents))}</dd>
+                  <dt>الطريقة</dt><dd>{METHOD_LABEL[s.method] ?? s.method}</dd>
                   <dt>الحالة</dt><dd>{fillStatusLabel(s.status)}</dd>
                 </dl>
               )}
@@ -125,6 +129,7 @@ function ServerTab({ stationId, period, online, pendingCount }: {
   const [state, setState] = useState<ServerState>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
   const [openId, setOpenId] = useState<string>();
+  const [reloadTick, setReloadTick] = useState(0);
   // A fast tab switch must not let a slower, older request's answer land after a newer one's.
   const requestIdRef = useRef(0);
 
@@ -151,15 +156,15 @@ function ServerTab({ stationId, period, online, pendingCount }: {
         setState({ status: tabStatus === "ready" || tabStatus === "empty" ? "error" : tabStatus });
       },
     );
-  }, [stationId, period, online]);
+  }, [stationId, period, online, reloadTick]);
 
   async function showMore() {
     if (state.status !== "ready" || !state.hasMore || loadingMore || !stationId) return;
     setLoadingMore(true);
     const id = requestIdRef.current; // still the current tab's request — showMore never fires across a tab switch
     try {
-      const last = state.rows.at(-1)!;
-      const next = await loadMyFills(stationId, period, { beforeAt: last.filledAt, beforeId: last.saleId });
+      const cursor = nextKeysetCursor(state.rows.map((r) => ({ at: r.filledAt, id: r.saleId })));
+      const next = await loadMyFills(stationId, period, cursor ? { beforeAt: cursor.beforeAt, beforeId: cursor.beforeId } : undefined);
       if (requestIdRef.current !== id) return;
       setState((prev) => prev.status === "ready"
         ? { ...prev, rows: [...prev.rows, ...next.rows], hasMore: next.rows.length === 50 }
@@ -182,7 +187,7 @@ function ServerTab({ stationId, period, online, pendingCount }: {
   }
   if (state.status === "error") {
     return (
-      <AlertBanner tone="danger" title="تعذّر تحميل التعبئات" action={<Button variant="secondary" onClick={() => setState({ status: "loading" })}>إعادة المحاولة</Button>}>
+      <AlertBanner tone="danger" title="تعذّر تحميل التعبئات" action={<Button variant="secondary" onClick={() => setReloadTick((t) => t + 1)}>إعادة المحاولة</Button>}>
         حاول مرة أخرى، وإن تكرر الخطأ فاتصل بالمدير.
       </AlertBanner>
     );
@@ -203,12 +208,14 @@ function ServerTab({ stationId, period, online, pendingCount }: {
             {state.rows.map((r) => (
               <li key={r.saleId} className="rounded-lg bg-surface-card shadow-card">
                 <button type="button" onClick={() => setOpenId(openId === r.saleId ? undefined : r.saleId)}
-                  className="flex min-h-11 w-full items-center justify-between gap-2 p-3 text-start">
+                  className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 p-3 text-start">
+                  <span className="min-w-0 text-body-small-12 text-text-secondary">{formatDay(r.filledAt)} {formatTime(r.filledAt)}</span>
                   <span className="min-w-0 truncate text-body-strong-14">{formatLiters(r.liters)} لتر · {formatMoney(r.amount)}</span>
                   <StatusBadge tone={saleStatusTone(r.status)}>{saleStatusLabel(r.status)}</StatusBadge>
                 </button>
                 {openId === r.saleId && (
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border-default p-3 text-body-small-12 text-text-secondary">
+                    <dt>الوقت</dt><dd>{formatDay(r.filledAt)} {formatTime(r.filledAt)}</dd>
                     <dt>المضخة</dt><dd>{r.pumpNumber}</dd>
                     <dt>الوقود</dt><dd>{r.productName}</dd>
                     <dt>اللترات</dt><dd>{formatLiters(r.liters)}</dd>

@@ -11,9 +11,14 @@ export type LocalSale = {
   nozzleId: string;
   litersMilli: number;
   amountCents: bigint;
+  unitPriceCents: bigint;
   method: PaymentMethod;
   createdAt: string;
   status: OutboxRow["status"];
+  /** From the outbox row's own meta (shift/page.tsx's save() already writes these) — "" / 0 for a
+   * row saved before this field existed, or any other legacy/test fixture missing it. */
+  pumpNumber: number;
+  productName: string;
 };
 
 /** record_sale rows of a shift. `meta.amount` is the device's amount until the server answers. */
@@ -29,9 +34,12 @@ export function salesOfShift(rows: Iterable<OutboxRow>, shiftId: string): LocalS
       nozzleId: String(r.params.p_nozzle),
       litersMilli: Math.round(Number(r.params.p_liters) * 1000),
       amountCents: (serverAmount !== undefined ? toCents(String(serverAmount)) : null) ?? toCents(String(local ?? "0")) ?? 0n,
+      unitPriceCents: toCents(String(r.params.p_unit_price ?? "0")) ?? 0n,
       method: r.params.p_method as PaymentMethod,
       createdAt: r.createdAt,
       status: r.status,
+      pumpNumber: Number(r.meta?.pump ?? 0),
+      productName: r.meta?.product ?? "",
     });
   }
   return out;

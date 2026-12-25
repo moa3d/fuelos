@@ -1,9 +1,11 @@
 "use client";
 // O1 «مبيعات العمال» (docs/superpowers/specs/2026-12-25-attendant-sales-design.md). Loads on its own,
 // following exactly the dashboard's own period — if it fails, the rest of the dashboard stays up, with
-// its own retry here. A fast period switch must never let a slower, older answer land over a newer one
-// (latestResult, @fuelos/core) — the same guard the fills panel below uses for its own loads.
-import { formatLiters, formatTime, latestResult, saleStatusLabel, saleStatusTone } from "@fuelos/core";
+// its own retry here. A fast period switch must never let a slower, older answer land over a newer one:
+// this card guards that with latestResult (@fuelos/core) since it keeps re-fetching on the same mount;
+// the fills panel below remounts fresh per attendant (its own requestIdRef is enough — nothing here
+// mounts twice for the same id the way "loading" then the real result do on one id).
+import { formatDay, formatLiters, formatTime, latestResult, nextKeysetCursor, saleStatusLabel, saleStatusTone } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge } from "@fuelos/ui";
 import { useEffect, useRef, useState } from "react";
 import { loadAttendantFillsPage, loadAttendantTotals } from "@/lib/attendant-sales-data";
@@ -80,10 +82,10 @@ export function AttendantSalesSection({ stationId, from, to, money }: {
                   {r.openShifts > 0 && <StatusBadge tone="info">مناوبة مفتوحة</StatusBadge>}
                   {!r.isActive && <StatusBadge tone="warning">غير نشط</StatusBadge>}
                 </button>
-                <span className="text-body-regular-14">{r.fills}</span>
-                <span className="text-body-regular-14">{formatLiters(r.soldLiters)}</span>
+                <LabeledValue label="التعبئات" value={String(r.fills)} />
+                <LabeledValue label="اللترات" value={`${formatLiters(r.soldLiters)} لتر`} />
                 <UnrecordedCell value={r.unrecordedLiters} openShifts={r.openShifts} />
-                <span className="text-body-strong-14">{money(r.soldAmount)}</span>
+                <LabeledValue label="المبلغ" value={money(r.soldAmount)} strong />
               </div>
               {openAttendant === r.attendantId && (
                 <AttendantFillsPanel stationId={stationId} attendantId={r.attendantId} from={from} to={to} money={money} />
@@ -96,12 +98,26 @@ export function AttendantSalesSection({ stationId, from, to, money }: {
   );
 }
 
+/** Each value shows its column label on a phone (the header row is hidden below md) — a bare number
+ * with no caption next to it is unreadable once the grid collapses to a stack. */
+function LabeledValue({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2 md:block">
+      <span className="text-label-11 text-text-secondary md:hidden">{label}</span>
+      <span className={strong ? "text-body-strong-14" : "text-body-regular-14"}>{value}</span>
+    </div>
+  );
+}
+
 function UnrecordedCell({ value, openShifts }: { value: string; openShifts: number }) {
   const cls = unrecordedClass(value);
-  const text = cls === "zero" ? "0" : cls === "negative" ? `مسجّل أكثر من العداد بـ ${formatLiters(absLitersString(value))}` : formatLiters(value);
+  const text = cls === "zero" ? "0" : cls === "negative" ? `مسجّل أكثر من العداد بـ ${formatLiters(absLitersString(value))} لتر` : `${formatLiters(value)} لتر`;
   return (
-    <div className="flex flex-col">
-      <span className={cx("text-body-regular-14", cls === "negative" && "text-status-info-700", cls === "positive" && "text-status-warning-700")}>{text}</span>
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-baseline justify-between gap-2 md:block">
+        <span className="text-label-11 text-text-secondary md:hidden">غير مسجّل</span>
+        <span className={cx("text-body-regular-14", cls === "negative" && "text-status-info-700", cls === "positive" && "text-status-warning-700")}>{text}</span>
+      </div>
       {openShifts > 0 && <span className="text-label-11 text-text-secondary">تكتمل بعد الإغلاق</span>}
     </div>
   );
@@ -119,6 +135,7 @@ function AttendantFillsPanel({ stationId, attendantId, from, to, money }: {
 }) {
   const [load, setLoad] = useState<PanelLoad>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const requestIdRef = useRef(0);
 
   useEffect(() => {
@@ -128,15 +145,16 @@ function AttendantFillsPanel({ stationId, attendantId, from, to, money }: {
       ({ rows, hasMore }) => { if (requestIdRef.current === id) setLoad(rows.length === 0 ? { status: "empty" } : { status: "ready", rows, hasMore }); },
       () => { if (requestIdRef.current === id) setLoad({ status: "error" }); },
     );
-  }, [stationId, attendantId, from, to]);
+  }, [stationId, attendantId, from, to, reloadTick]);
 
   async function showMore() {
     if (load.status !== "ready" || !load.hasMore || loadingMore) return;
     setLoadingMore(true);
     const id = requestIdRef.current;
     try {
-      const last = load.rows.at(-1)!;
-      const next = await loadAttendantFillsPage(stationId, attendantId, from, to, { beforeAt: last.filledAt, beforeId: last.saleId });
+      const cursor = nextKeysetCursor(load.rows.map((r) => ({ at: r.filledAt, id: r.saleId })));
+      const next = await loadAttendantFillsPage(stationId, attendantId, from, to,
+        cursor ? { beforeAt: cursor.beforeAt, beforeId: cursor.beforeId } : undefined);
       if (requestIdRef.current !== id) return;
       setLoad((prev) => (prev.status === "ready" ? { status: "ready", rows: [...prev.rows, ...next.rows], hasMore: next.hasMore } : prev));
     } catch {
@@ -150,7 +168,7 @@ function AttendantFillsPanel({ stationId, attendantId, from, to, money }: {
     <div className="mt-2 rounded-md bg-surface-muted p-3">
       {load.status === "loading" && <div aria-busy className="h-20 animate-pulse rounded-md bg-surface-card" />}
       {load.status === "error" && (
-        <AlertBanner tone="danger" title="تعذّر تحميل التعبئات" action={<Button variant="secondary" onClick={() => setLoad({ status: "loading" })}>إعادة المحاولة</Button>} />
+        <AlertBanner tone="danger" title="تعذّر تحميل التعبئات" action={<Button variant="secondary" onClick={() => setReloadTick((t) => t + 1)}>إعادة المحاولة</Button>} />
       )}
       {load.status === "empty" && <p className="text-body-small-12 text-text-secondary">لا توجد تعبئات في هذه الفترة</p>}
       {load.status === "ready" && (
@@ -158,7 +176,7 @@ function AttendantFillsPanel({ stationId, attendantId, from, to, money }: {
           <ul className="flex flex-col gap-2">
             {load.rows.map((r) => (
               <li key={r.saleId} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-card p-2 text-body-small-12">
-                <span>{formatTime(r.filledAt)} · مضخة {r.pumpNumber} · {r.productName}{r.companyName ? ` · ${r.companyName}` : ""}</span>
+                <span>{formatDay(r.filledAt)} {formatTime(r.filledAt)} · مضخة {r.pumpNumber} · {r.productName}{r.companyName ? ` · ${r.companyName}` : ""}</span>
                 <span className="flex items-center gap-2">
                   {formatLiters(r.liters)} لتر · {money(r.amount)}
                   <StatusBadge tone={saleStatusTone(r.status)}>{saleStatusLabel(r.status)}</StatusBadge>
