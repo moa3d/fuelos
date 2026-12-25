@@ -23,6 +23,19 @@ export function formatMoney(amount: string, currencyLabel = "ل.س"): string {
   return `${sign}${grouped}${fracPart} ${currencyLabel}`;
 }
 
+/**
+ * Liters arrive from the database as a numeric string; format without parsing through floating
+ * point (mirrors formatMoney, without a currency suffix — callers add «لتر»).
+ */
+export function formatLiters(value: string): string {
+  const [int, frac] = value.trim().replace(/^-/, "").split(".");
+  const sign = value.trim().startsWith("-") ? "-" : "";
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const trimmedFrac = frac?.replace(/0+$/, "") ?? "";
+  const fracPart = trimmedFrac ? `.${trimmedFrac}` : "";
+  return `${sign}${grouped}${fracPart}`;
+}
+
 /** HH:MM in the device's local time, Latin digits. */
 export function formatTime(value: string | Date): string {
   return timeFmt.format(typeof value === "string" ? new Date(value) : value);
