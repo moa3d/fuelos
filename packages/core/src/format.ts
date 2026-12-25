@@ -36,6 +36,15 @@ export function formatLiters(value: string): string {
   return `${sign}${grouped}${fracPart}`;
 }
 
+/** «تعبئة واحدة» / «تعبئتان» / «N تعبئات» (3–10) / «N تعبئة» (0, 11+) — Arabic number agreement for
+ * "fill", shared by every fills-count note in both the worker and owner apps. */
+export function fillsText(n: number): string {
+  if (n === 1) return "تعبئة واحدة";
+  if (n === 2) return "تعبئتان";
+  if (n >= 3 && n <= 10) return `${n} تعبئات`;
+  return `${n} تعبئة`;
+}
+
 /** HH:MM in the device's local time, Latin digits. */
 export function formatTime(value: string | Date): string {
   return timeFmt.format(typeof value === "string" ? new Date(value) : value);

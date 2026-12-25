@@ -1,7 +1,7 @@
 "use client";
 // O1 — لوحة القيادة (design/screens/O1.png). Most critical first: alerts, then KPIs, then detail.
 // Amounts come from the server (shift_summary, tank_book_levels, approvals, ledger); see lib/dashboard.ts.
-import { formatDay, formatMoney, formatNumber, formatTime, FEATURE_DISABLED_MESSAGE, retryRead } from "@fuelos/core";
+import { fillsText, formatDay, formatMoney, formatNumber, formatTime, FEATURE_DISABLED_MESSAGE, retryRead } from "@fuelos/core";
 import { AlertBanner, Button, cx, StatusBadge, type BadgeTone } from "@fuelos/ui";
 import { useEffect, useRef, useState } from "react";
 import { MeterPhotos, type DisplayShot } from "@/components/MeterPhotos";
@@ -103,6 +103,15 @@ export default function DashboardPage() {
           <Kpis data={load.data} money={money} canSeeFinance={canSeeFinance} period={period}
             salesOn={salesOn} accountingOn={accountingOn} />
 
+          {salesOn ? (
+            <AttendantSalesSection stationId={current.stationId} from={load.data.period.from} to={load.data.period.to} money={money} />
+          ) : (
+            <section className="rounded-lg bg-surface-muted p-6">
+              <h2 className="mb-3 text-heading-h2-20">مبيعات العمال</h2>
+              <SectionLockedNote />
+            </section>
+          )}
+
           <div className="grid gap-6 lg:grid-cols-3">
             <section className="rounded-lg bg-surface-card p-6 shadow-card lg:col-span-2">
               <div className="mb-4 flex items-baseline justify-between">
@@ -136,15 +145,6 @@ export default function DashboardPage() {
               </section>
             )}
           </div>
-
-          {salesOn ? (
-            <AttendantSalesSection stationId={current.stationId} from={load.data.period.from} to={load.data.period.to} money={money} />
-          ) : (
-            <section className="rounded-lg bg-surface-muted p-6">
-              <h2 className="mb-3 text-heading-h2-20">مبيعات العمال</h2>
-              <SectionLockedNote />
-            </section>
-          )}
 
           {salesOn && <RecentShiftsSection key={current.stationId} stationId={current.stationId} money={money} />}
         </>
@@ -218,7 +218,7 @@ function Kpis({ data, money, canSeeFinance, period, salesOn, accountingOn }: {
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       {salesOn ? (
         <Kpi title={`المبيعات · ${PERIOD_WORD[period]}`} value={money(s.meter_sales)}
-          note={`${formatNumber(Math.round(Number(s.liters)))} لتر من العدادات${openFills > 0n ? ` · + ${money(openFills)} في ${s.recorded_open_fills_count} تعبئات على مضخات مفتوحة` : ""}`} />
+          note={`${formatNumber(Math.round(Number(s.liters)))} لتر من العدادات${openFills > 0n ? ` · + ${money(openFills)} في ${fillsText(s.recorded_open_fills_count)} على مضخات مفتوحة` : ""}`} />
       ) : <SectionLockedKpi title={`المبيعات · ${PERIOD_WORD[period]}`} />}
       {!accountingOn ? (
         <SectionLockedKpi title="الربح التقديري" />
