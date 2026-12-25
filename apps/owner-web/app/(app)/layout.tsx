@@ -6,9 +6,10 @@ import { AlertBanner, Button, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { mfaAssuranceLevel } from "@/lib/mfa-data";
 import { officeAccess, ROLE_LABEL, type Membership, type OfficeAccess } from "@/lib/office";
 import { supabase } from "@/lib/supabase";
-import type { SectionKey } from "@fuelos/core";
+import { needsStepUp, type SectionKey } from "@fuelos/core";
 import { featureGate, sectionForPath, type FeatureState } from "@/lib/features-rules";
 import { loadMyFeatures } from "@/lib/features-data";
 import { hasMultipleStations } from "@/lib/stations-overview-rules";
@@ -65,13 +66,35 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
     }
   }, [router]);
 
+  // The level check runs before the access check, on every app start with a saved session too — a
+  // verified factor at aal1 must see the code screen, never officeAccess()'s "none" (it reads zero
+  // rows at aal1 once a factor is verified; see the design spec's "Consequence" note). A failed level
+  // check (network failure) must never be read as "no step-up needed" and fall through to the access
+  // check — it fails CLOSED, as an error state with a retry, same as a failed access check.
+  const checkAccess = useCallback((path: string) => {
+    mfaAssuranceLevel().then(
+      (level) => {
+        if (!level.ok) return setState({ status: "error" });
+        if (needsStepUp(level.currentLevel, level.nextLevel)) {
+          router.replace(`/mfa/verify?next=${encodeURIComponent(path)}`);
+          return;
+        }
+        officeAccess().then(apply, () => setState({ status: "error" }));
+      },
+      () => setState({ status: "error" }),
+    );
+  }, [apply, router]);
+
   useEffect(() => {
-    officeAccess().then(apply, () => setState({ status: "error" }));
+    // `pathname` is read once here (this effect's own deps never include it) so a direct link lands
+    // back where the user was headed once verified.
+    checkAccess(pathname);
     const { data } = supabase().auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") router.replace("/login");
     });
     return () => data.subscription.unsubscribe();
-  }, [apply, router]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pathname` is read once, at first mount, on purpose
+  }, [checkAccess, router]);
 
   // Load feature switches whenever the station changes or on window focus.
   // State is keyed by stationId — featureGate() returns "loading" when the stationId in state does not
@@ -113,7 +136,7 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
 
   function retry() {
     setState({ status: "loading" });
-    officeAccess().then(apply, () => setState({ status: "error" }));
+    checkAccess(pathname);
   }
 
   function retryFeatures() {

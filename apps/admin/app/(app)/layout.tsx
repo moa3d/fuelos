@@ -1,11 +1,13 @@
 "use client";
 // Everything behind the admin login: checks the session and platform-staff role, then draws the shell.
 import * as Sentry from "@sentry/nextjs";
+import { needsStepUp } from "@fuelos/core";
 import { cx } from "@fuelos/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { adminAccess, ROLE_LABEL, type PlatformRole } from "@/lib/admin-access";
+import { mfaAssuranceLevel, mfaFactors } from "@/lib/mfa-data";
 import { supabase } from "@/lib/supabase";
 import { AdminContext } from "./admin-context";
 
@@ -18,6 +20,7 @@ const NAV: { href: string; label: string; ready: boolean }[] = [
   { href: "/subscriptions", label: "الاشتراكات والباقات", ready: true },
   { href: "/support", label: "تذاكر الدعم", ready: true },
   { href: "/audit", label: "الصلاحيات والسجلات", ready: true },
+  { href: "/security", label: "الأمان", ready: true },
 ];
 
 type State =
@@ -31,18 +34,38 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
-    adminAccess().then((a) => {
-      if (a.kind === "admin") {
-        Sentry.setUser({ id: a.userId });
-        setState({ status: "ready", userId: a.userId, role: a.role });
+    // The level check runs before the access check, on every app start too (design spec) — a verified
+    // factor at aal1 must see the code screen, never a normal page. Once past that, platform staff with
+    // no verified factor at all are sent to the mandatory, unskippable enrollment screen — admin access
+    // never continues without one, regardless of what page was requested directly by URL.
+    (async () => {
+      const level = await mfaAssuranceLevel().catch(() => ({ ok: false as const }));
+      // A failed level check (network failure) must never be read as "no step-up needed" and fall
+      // through to the access check — it fails CLOSED, same as a failed access check below.
+      if (!level.ok) return setState({ status: "error" });
+      if (needsStepUp(level.currentLevel, level.nextLevel)) {
+        router.replace(`/mfa/verify?next=${encodeURIComponent(pathname)}`);
+        return;
       }
-      else if (a.kind === "error") setState({ status: "error" });
-      else router.replace("/login");
-    }, () => setState({ status: "error" }));
+      adminAccess().then(async (a) => {
+        if (a.kind === "admin") {
+          const factors = await mfaFactors().catch(() => ({ ok: false as const }));
+          if (!factors.ok || !factors.factors.some((f) => f.status === "verified")) {
+            router.replace("/mfa/enroll");
+            return;
+          }
+          Sentry.setUser({ id: a.userId });
+          setState({ status: "ready", userId: a.userId, role: a.role });
+        }
+        else if (a.kind === "error") setState({ status: "error" });
+        else router.replace("/login");
+      }, () => setState({ status: "error" }));
+    })();
     const { data } = supabase().auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") router.replace("/login");
     });
     return () => data.subscription.unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pathname` is read once, at first mount, on purpose
   }, [router]);
 
   if (state.status === "loading") {

@@ -22,6 +22,15 @@ describe("isExpectedError", () => {
 });
 
 describe("scrubEvent", () => {
+  test("two-step verification: a code, totp enrollment payload, or factor secret is never kept", () => {
+    const out = scrubEvent({
+      extra: { code: "123456", totp: { qr_code: "<svg/>", secret: "ABC", uri: "otpauth://totp/x?secret=ABC" }, friendlyName: "هاتفي", note: "ok" },
+      breadcrumbs: [{ data: { code: "654321", challengeId: "c1" } }],
+    });
+    assert.deepEqual(out.extra, { note: "ok" });
+    assert.deepEqual(out.breadcrumbs[0].data, { challengeId: "c1" });
+  });
+
   test("removes sensitive keys and keeps only user.id", () => {
     const out = scrubEvent({
       user: { id: "u1", email: "a@b.c", username: "x", ip_address: "1.2.3.4" },
