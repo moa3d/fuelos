@@ -28,7 +28,10 @@ export default function LoginPage() {
    * (app)/layout.tsx once past this check, not here. */
   async function afterSignIn() {
     const level = await mfaAssuranceLevel();
-    if (level.ok && needsStepUp(level.currentLevel, level.nextLevel)) {
+    // A failed level check (network failure) must never be read as "no step-up needed" — throwing
+    // here lets the caller's own .catch show the normal network/fallback error.
+    if (!level.ok) throw new Error("mfa level check failed");
+    if (needsStepUp(level.currentLevel, level.nextLevel)) {
       return router.replace("/mfa/verify?next=%2F");
     }
     const access = await adminAccess();

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   canRemoveFactor, canUseTwoStepVerification, classifyMfaAttemptError, isFriendlyNameTaken, needsStepUp,
-  normalizeCodeInput, shouldSubmitCode, shouldTryNextFactor, unverifiedFactorIds, type MfaFactorSummary,
+  normalizeCodeInput, safeRedirectPath, shouldSubmitCode, shouldTryNextFactor, unverifiedFactorIds,
+  type MfaFactorSummary,
 } from "./mfa.ts";
 
 // ---- needsStepUp: the level check that must run before the access check ----
@@ -162,4 +163,36 @@ test("shouldTryNextFactor: wrong code but this was the last factor → false, su
 test("shouldTryNextFactor: any other error (network failure, rate limit) never continues to the next factor — never lets anyone through", () => {
   assert.equal(shouldTryNextFactor("other_error", false), false);
   assert.equal(shouldTryNextFactor("other_error", true), false);
+});
+
+// ---- safeRedirectPath: the code screen's ?next= must never leave the app (open redirect) ----
+
+test("safeRedirectPath: a plain in-app path is kept as-is", () => {
+  assert.equal(safeRedirectPath("/dashboard", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("/settings", "/dashboard"), "/settings");
+});
+
+test("safeRedirectPath: an absolute URL to another host is rejected, even same-looking schemes", () => {
+  assert.equal(safeRedirectPath("https://evil.example/login", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("http://evil.example", "/dashboard"), "/dashboard");
+});
+
+test("safeRedirectPath: a protocol-relative URL (//host/path) is rejected — browsers treat // as an absolute URL", () => {
+  assert.equal(safeRedirectPath("//evil.example/login", "/dashboard"), "/dashboard");
+});
+
+test("safeRedirectPath: a backslash variant some browsers still treat as protocol-relative is rejected", () => {
+  assert.equal(safeRedirectPath("/\\evil.example", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("\\/evil.example", "/dashboard"), "/dashboard");
+});
+
+test("safeRedirectPath: a javascript: or data: URL is rejected", () => {
+  assert.equal(safeRedirectPath("javascript:alert(1)", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("data:text/html,<script>alert(1)</script>", "/dashboard"), "/dashboard");
+});
+
+test("safeRedirectPath: null, empty, or a path not starting with '/' falls back", () => {
+  assert.equal(safeRedirectPath(null, "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("dashboard", "/dashboard"), "/dashboard");
 });

@@ -69,10 +69,13 @@ export default function LoginPage() {
 
   /** After Supabase signed the user in: the level check runs before the access check — a verified
    * factor at aal1 must see the code screen, never officeAccess()'s "none" (it reads zero rows at
-   * aal1 once a factor is verified; see the design spec's "Consequence" note). */
+   * aal1 once a factor is verified; see the design spec's "Consequence" note). A failed level check
+   * (network failure) must never be read as "no step-up needed" — throwing here lets once()'s own
+   * catch show the normal network/fallback error instead of falling through to the access check. */
   async function afterSignIn() {
     const level = await mfaAssuranceLevel();
-    if (level.ok && needsStepUp(level.currentLevel, level.nextLevel)) {
+    if (!level.ok) throw new Error("mfa level check failed");
+    if (needsStepUp(level.currentLevel, level.nextLevel)) {
       return router.replace("/mfa/verify?next=%2Fdashboard");
     }
     const access = await officeAccess();

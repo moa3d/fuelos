@@ -456,11 +456,13 @@ function EnrollMfaModal({ existingFactors, onClose, onDone }: { existingFactors:
       {state.step === "qr" && (
         <div className="flex flex-col gap-4">
           <p className="text-body-small-12 text-text-secondary">امسح الرمز بتطبيق المصادقة، أو أدخل المفتاح يدوياً، ثم اكتب الرمز الظاهر فيه.</p>
-          {/* Server-generated SVG, prefixed per Supabase's own docs — never logged, stored, or sent anywhere else.
-              A plain <img> is deliberate, not an oversight: next/image would route this one-time secret-bearing
-              data URI through Next's own image optimizer/cache. */}
+          {/* @supabase/supabase-js's enroll() already returns qrCode as a full "data:image/svg+xml;utf-8,<svg…>"
+              URI (GoTrueClient.js) — wrapping it again here would double-encode it into a broken image.
+              Never logged, stored, or sent anywhere else. A plain <img> is deliberate, not an oversight:
+              next/image would route this one-time secret-bearing data URI through Next's own image
+              optimizer/cache. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`data:image/svg+xml;utf-8,${encodeURIComponent(state.qrCode)}`} alt="QR" className="mx-auto h-40 w-40" />
+          <img src={state.qrCode} alt="QR" className="mx-auto h-40 w-40" />
           <MfaSecretField secret={state.secret} />
           {error && <AlertBanner tone="danger" title={error} />}
           <CodeInput label="الرمز" value={code} disabled={busy} onChange={(v) => { setCode(v); setError(undefined); }} onComplete={(v) => void verify(v)} />

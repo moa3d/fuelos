@@ -8,7 +8,7 @@ export { latestResult, nextKeysetCursor } from "./async-guard.ts";
 export { saleStatusLabel, saleStatusTone } from "./sale-status.ts";
 export { authErrorMessage, AUTH_NETWORK_MESSAGE, AUTH_FALLBACK_MESSAGE, MFA_WRONG_CODE_MESSAGE } from "./auth-errors.ts";
 export {
-  needsStepUp, canUseTwoStepVerification, normalizeCodeInput, shouldSubmitCode,
+  needsStepUp, canUseTwoStepVerification, normalizeCodeInput, shouldSubmitCode, safeRedirectPath,
   unverifiedFactorIds, isFriendlyNameTaken, canRemoveFactor, classifyMfaAttemptError, shouldTryNextFactor,
   type AssuranceLevel, type OfficeRoleForMfa, type MfaFactorSummary, type MfaAttemptOutcome,
 } from "./mfa.ts";

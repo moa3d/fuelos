@@ -2,7 +2,7 @@
 // Shared two-step verification code screen (docs/superpowers/specs/2026-12-25-two-step-verification-design.md).
 // Reached after any sign-in, or at app start with a saved aal1 session that already has a verified
 // factor — nothing else loads before this. `?next=` is where to go once verified (default /dashboard).
-import { authErrorMessage, needsStepUp, shouldSubmitCode } from "@fuelos/core";
+import { authErrorMessage, needsStepUp, safeRedirectPath, shouldSubmitCode } from "@fuelos/core";
 import { AlertBanner, Button, CodeInput } from "@fuelos/ui";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -22,7 +22,7 @@ export default function MfaVerifyPage() {
 function MfaVerifyForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") || "/dashboard";
+  const next = safeRedirectPath(params.get("next"), "/dashboard");
   const [state, setState] = useState<State>({ status: "checking" });
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);

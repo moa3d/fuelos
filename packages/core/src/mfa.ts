@@ -38,6 +38,17 @@ export function shouldSubmitCode(code: string, lastSubmitted: string | null): bo
   return /^\d{6}$/.test(code) && code !== lastSubmitted;
 }
 
+/** Validates a `?next=` redirect target (the code screen's "where to go once verified"): only a plain
+ * in-app path starting with a single `/` is accepted — never an absolute URL, a protocol-relative
+ * `//host/...` or `/\host/...` (browsers still resolve these as off-site), or a `javascript:`/`data:`
+ * scheme. Anything else falls back to `fallback`, so this page can never become an open redirect. */
+export function safeRedirectPath(next: string | null, fallback: string): string {
+  if (!next) return fallback;
+  if (!next.startsWith("/")) return fallback;
+  if (next.startsWith("//") || next.startsWith("/\\") || next.startsWith("\\")) return fallback;
+  return next;
+}
+
 export type MfaFactorSummary = { id: string; friendlyName: string | null; status: "verified" | "unverified" };
 
 /** Before enrolling again, an unfinished (unverified) factor from an earlier attempt must be removed

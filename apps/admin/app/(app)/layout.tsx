@@ -40,7 +40,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     // never continues without one, regardless of what page was requested directly by URL.
     (async () => {
       const level = await mfaAssuranceLevel().catch(() => ({ ok: false as const }));
-      if (level.ok && needsStepUp(level.currentLevel, level.nextLevel)) {
+      // A failed level check (network failure) must never be read as "no step-up needed" and fall
+      // through to the access check — it fails CLOSED, same as a failed access check below.
+      if (!level.ok) return setState({ status: "error" });
+      if (needsStepUp(level.currentLevel, level.nextLevel)) {
         router.replace(`/mfa/verify?next=${encodeURIComponent(pathname)}`);
         return;
       }
