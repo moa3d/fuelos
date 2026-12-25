@@ -2,11 +2,12 @@
 // أدمن المنصة — دخول (design spec: platform staff, invited internally, not self-service). Email + password
 // only — no OTP here, unlike L1/L3, since staff accounts are created directly and OTP email is currently
 // blocked on Supabase's side anyway (docs/briefs/04d).
-import { authErrorMessage, AUTH_NETWORK_MESSAGE } from "@fuelos/core";
+import { authErrorMessage, AUTH_NETWORK_MESSAGE, needsStepUp } from "@fuelos/core";
 import { AlertBanner, Button, Input } from "@fuelos/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminAccess } from "@/lib/admin-access";
+import { mfaAssuranceLevel } from "@/lib/mfa-data";
 import { supabase } from "@/lib/supabase";
 
 export default function LoginPage() {
@@ -21,7 +22,15 @@ export default function LoginPage() {
     adminAccess().then((a) => { if (a.kind === "admin") router.replace("/"); }).catch(() => undefined);
   }, [router]);
 
+  /** The level check runs before the access check — a verified factor at aal1 must see the code
+   * screen, never adminAccess()'s "not platform staff" (it would read zero rows at aal1 once a factor
+   * is verified; see the design spec's "Consequence" note). Mandatory enrollment itself is enforced by
+   * (app)/layout.tsx once past this check, not here. */
   async function afterSignIn() {
+    const level = await mfaAssuranceLevel();
+    if (level.ok && needsStepUp(level.currentLevel, level.nextLevel)) {
+      return router.replace("/mfa/verify?next=%2F");
+    }
     const access = await adminAccess();
     if (access.kind === "admin") return router.replace("/");
     await supabase().auth.signOut({ scope: "local" });

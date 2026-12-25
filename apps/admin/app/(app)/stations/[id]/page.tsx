@@ -13,6 +13,7 @@ import {
 } from "@/lib/equipment-rules";
 import { loadStationHeader, type StationHeader } from "@/lib/stations-data";
 import { stationBadge } from "@/lib/stations-rules";
+import { MfaCard } from "./mfa-card";
 import { SectionsCard } from "./sections-card";
 import { StatusCard } from "./status-card";
 
@@ -59,6 +60,8 @@ export default function StationDetailPage() {
           <StatusCard stationId={params.id} />
 
           <SectionsCard stationId={params.id} />
+
+          <MfaCard stationId={params.id} />
 
           <ReadinessCard readiness={load.readiness} />
 

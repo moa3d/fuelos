@@ -6,9 +6,10 @@ import { AlertBanner, Button, cx } from "@fuelos/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { mfaAssuranceLevel } from "@/lib/mfa-data";
 import { officeAccess, ROLE_LABEL, type Membership, type OfficeAccess } from "@/lib/office";
 import { supabase } from "@/lib/supabase";
-import type { SectionKey } from "@fuelos/core";
+import { needsStepUp, type SectionKey } from "@fuelos/core";
 import { featureGate, sectionForPath, type FeatureState } from "@/lib/features-rules";
 import { loadMyFeatures } from "@/lib/features-data";
 import { hasMultipleStations } from "@/lib/stations-overview-rules";
@@ -66,11 +67,26 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
   }, [router]);
 
   useEffect(() => {
-    officeAccess().then(apply, () => setState({ status: "error" }));
+    // The level check runs before the access check, on every app start with a saved session too — a
+    // verified factor at aal1 must see the code screen, never officeAccess()'s "none" (it reads zero
+    // rows at aal1 once a factor is verified; see the design spec's "Consequence" note). `pathname` is
+    // read once here (this effect's own deps never include it) so a direct link lands back where the
+    // user was headed once verified.
+    mfaAssuranceLevel().then(
+      (level) => {
+        if (level.ok && needsStepUp(level.currentLevel, level.nextLevel)) {
+          router.replace(`/mfa/verify?next=${encodeURIComponent(pathname)}`);
+          return;
+        }
+        officeAccess().then(apply, () => setState({ status: "error" }));
+      },
+      () => officeAccess().then(apply, () => setState({ status: "error" })),
+    );
     const { data } = supabase().auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") router.replace("/login");
     });
     return () => data.subscription.unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pathname` is read once, at first mount, on purpose
   }, [apply, router]);
 
   // Load feature switches whenever the station changes or on window focus.

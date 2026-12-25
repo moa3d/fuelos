@@ -1,4 +1,9 @@
-// Supabase Auth error code → Arabic (office login L1, customer login L3). Never show the raw code.
+// Supabase Auth error code → Arabic (office login L1, customer login L3, two-step verification). Never
+// show the raw code.
+
+/** docs/superpowers/specs/2026-12-25-two-step-verification-design.md's exact wording for a wrong or
+ * expired TOTP code. */
+export const MFA_WRONG_CODE_MESSAGE = "الرمز غير صحيح أو انتهت مدته. اكتب الرمز الظاهر الآن في التطبيق، وتأكد أن وقت هاتفك مضبوط تلقائياً";
 
 const messages: Record<string, string> = {
   invalid_credentials: "البريد أو الهاتف أو كلمة المرور غير صحيحة",
@@ -18,6 +23,16 @@ const messages: Record<string, string> = {
   same_password: "اختر كلمة مرور مختلفة عن السابقة",
   session_not_found: "انتهت الجلسة — ادخل من جديد",
   session_expired: "انتهت الجلسة — ادخل من جديد",
+
+  // two-step verification (TOTP)
+  mfa_verification_failed: MFA_WRONG_CODE_MESSAGE,
+  mfa_challenge_expired: MFA_WRONG_CODE_MESSAGE,
+  mfa_factor_name_conflict: "هذا الاسم مستخدم لهاتف آخر — اختر اسماً مختلفاً",
+  too_many_enrolled_mfa_factors: "أزل الهاتف غير المكتمل تسجيله أولاً، ثم أعد المحاولة",
+  mfa_factor_not_found: "لم نجد هذا الهاتف — حدّث الصفحة وحاول مرة أخرى",
+  insufficient_aal: "يحتاج هذا الإجراء تأكيداً بخطوتين — أعد تسجيل الدخول وتحقق من هويتك",
+  // FuelOS-only sentinel (mfa-flow.ts's removeFactor), never a real Supabase code.
+  fuelos_last_factor: "هذا آخر هاتف مسجّل — أضف هاتفاً آخر أولاً، أو أوقف التحقق بخطوتين إن أردت إزالته",
 };
 
 export const AUTH_NETWORK_MESSAGE = "لا يوجد اتصال بالإنترنت — تحقق من الشبكة ثم حاول مرة أخرى";

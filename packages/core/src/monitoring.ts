@@ -1,7 +1,7 @@
 import { isKnownError } from "./errors.ts";
 
 // Sensitive key pattern — scrub from extra, breadcrumb data, and request fields.
-const SENSITIVE = /pin|pass(word)?|token|secret|qr|email|phone|name|authorization|cookie/i;
+const SENSITIVE = /pin|pass(word)?|token|secret|qr|totp|code|email|phone|name|authorization|cookie/i;
 
 const NETWORK_MESSAGES = /Failed to fetch|NetworkError|Load failed/i;
 

@@ -1,11 +1,12 @@
 "use client";
 // L1 — دخول المكتب (design/screens/L1.png): owner, accountant, shift manager (platform admin later).
 // Email or phone + password, or a one-time code (OTP). Accounts are invited by the owner: no sign-up here.
-import { AUTH_NETWORK_MESSAGE, authErrorMessage } from "@fuelos/core";
+import { AUTH_NETWORK_MESSAGE, authErrorMessage, needsStepUp } from "@fuelos/core";
 import { AlertBanner, Button, cx, Input } from "@fuelos/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { parseIdentifier, type Identifier } from "@/lib/identifier";
+import { mfaAssuranceLevel } from "@/lib/mfa-data";
 import { officeAccess } from "@/lib/office";
 import { setRememberDevice, supabase } from "@/lib/supabase";
 
@@ -66,8 +67,14 @@ export default function LoginPage() {
     }
   }
 
-  /** After Supabase signed the user in: only office roles may stay. */
+  /** After Supabase signed the user in: the level check runs before the access check — a verified
+   * factor at aal1 must see the code screen, never officeAccess()'s "none" (it reads zero rows at
+   * aal1 once a factor is verified; see the design spec's "Consequence" note). */
   async function afterSignIn() {
+    const level = await mfaAssuranceLevel();
+    if (level.ok && needsStepUp(level.currentLevel, level.nextLevel)) {
+      return router.replace("/mfa/verify?next=%2Fdashboard");
+    }
     const access = await officeAccess();
     if (access.kind === "office") return router.replace("/dashboard");
     await supabase().auth.signOut({ scope: "local" });

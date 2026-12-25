@@ -4,9 +4,15 @@
 // والمضخات، الإشعارات) are placeholders. The permission list is read-only: roles are fixed in RLS/RPCs, not a
 // configurable matrix, so this documents them rather than pretending they're editable toggles. Inviting a user
 // goes through the invite-station-member Edge Function (Cowork); the app never holds the service role.
-import { formatDay } from "@fuelos/core";
-import { AlertBanner, Button, cx, Input, StatusBadge, TextArea } from "@fuelos/ui";
-import { useEffect, useState } from "react";
+import {
+  authErrorMessage, canRemoveFactor, canUseTwoStepVerification, formatDay, isFriendlyNameTaken,
+  shouldSubmitCode, type MfaFactorSummary,
+} from "@fuelos/core";
+import { AlertBanner, Button, CodeInput, cx, Input, StatusBadge, TextArea } from "@fuelos/ui";
+import { useEffect, useRef, useState } from "react";
+import {
+  mfaFactors, mfaRemoveFactor, mfaStartEnrollment, mfaTurnOff, mfaVerifyEnrollment,
+} from "@/lib/mfa-data";
 import { credentialBadge, generateDeviceId, syncStale } from "@/lib/device-rules";
 import {
   issueCredential, loadDevices, revokeDevice, type DeviceRow,
@@ -42,7 +48,7 @@ const LocationPicker = dynamic(
 );
 
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; data: SettingsData };
-type Tab = "station" | "tanks" | "users" | "devices" | "tolerances" | "rewards" | "promos" | "notifications";
+type Tab = "station" | "tanks" | "users" | "devices" | "tolerances" | "rewards" | "promos" | "notifications" | "security";
 const TABS: [Tab, string][] = [
   ["station", "المحطة"], ["tanks", "الخزانات والمضخات"], ["users", "المستخدمون والصلاحيات"],
   ["devices", "الأجهزة"], ["tolerances", "حدود التسامح"], ["rewards", "المكافآت"],
@@ -54,6 +60,8 @@ export default function SettingsPage() {
   const { current, userId, featuresGate } = useOffice();
   const canManage = current.role === "owner";
   const canManageDevices = current.role === "owner" || current.role === "shift_manager";
+  // «الأمان» only for owner/accountant — a shift manager's PIN session has no second step (design spec).
+  const tabs: [Tab, string][] = canUseTwoStepVerification(current.role) ? [...TABS, ["security", "الأمان"]] : TABS;
 
   const [tab, setTab] = useState<Tab>("users");
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -87,7 +95,7 @@ export default function SettingsPage() {
       </header>
 
       <div role="tablist" aria-label="قسم الإعدادات" className="flex flex-wrap gap-2 border-b border-border-default">
-        {TABS.map(([t, label]) => (
+        {tabs.map(([t, label]) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
             className={cx("h-10 border-b-2 px-3 text-body-strong-14",
               tab === t ? "border-brand-primary text-brand-primary" : "border-transparent text-text-secondary")}>
@@ -102,6 +110,7 @@ export default function SettingsPage() {
       {tab === "devices" && (featuresGate("sales") !== "open" ? <LockedSection /> : <DevicesTab stationId={current.stationId} canManage={canManageDevices} />)}
       {tab === "promos" && (featuresGate("offers") !== "open" ? <LockedSection /> : <PromosTab stationId={current.stationId} canManage={canManage || current.role === "shift_manager"} />)}
       {tab === "notifications" && <NotificationsTab canManage={canManage} />}
+      {tab === "security" && <SecurityTab />}
 
       {tab === "users" && (
         <>
@@ -300,6 +309,216 @@ function NotificationsTab({ canManage }: { canManage: boolean }) {
   );
 }
 
+
+// ---------- الأمان: التحقق بخطوتين (docs/superpowers/specs/2026-12-25-two-step-verification-design.md) ----------
+type FactorsLoad = { status: "loading" } | { status: "error" } | { status: "ready"; factors: MfaFactorSummary[] };
+
+function SecurityTab() {
+  const [load, setLoad] = useState<FactorsLoad>({ status: "loading" });
+  const [tick, setTick] = useState(0);
+  const [enrolling, setEnrolling] = useState(false);
+  const [turningOff, setTurningOff] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    mfaFactors().then(
+      (res) => { if (alive) setLoad(res.ok ? { status: "ready", factors: res.factors } : { status: "error" }); },
+      () => { if (alive) setLoad({ status: "error" }); },
+    );
+    return () => { alive = false; };
+  }, [tick]);
+
+  function refresh() { setLoad({ status: "loading" }); setTick((t) => t + 1); }
+
+  const factors = load.status === "ready" ? load.factors : [];
+  const verified = factors.filter((f) => f.status === "verified");
+  const isOn = verified.length > 0;
+
+  return (
+    <section className="flex flex-col gap-4 rounded-lg bg-surface-card p-6 shadow-card">
+      <div className="flex items-center justify-between">
+        <h2 className="text-heading-h2-20">الأمان</h2>
+        {load.status === "ready" && <StatusBadge tone={isOn ? "success" : "neutral"}>{isOn ? "مفعّل" : "غير مفعّل"}</StatusBadge>}
+      </div>
+
+      {load.status === "loading" && <span className="block h-32 animate-pulse rounded-lg bg-surface-muted" />}
+      {load.status === "error" && (
+        <AlertBanner tone="danger" title="تعذّر تحميل حالة التحقق بخطوتين" action={<Button variant="secondary" onClick={refresh}>إعادة المحاولة</Button>} />
+      )}
+
+      {load.status === "ready" && !isOn && (
+        <>
+          <p className="text-body-small-12 text-text-secondary">
+            يضيف رمزاً من تطبيق مصادقة (مثل Google Authenticator) عند الدخول — كلمة المرور وحدها لا تكفي بعد التفعيل.
+          </p>
+          <Button variant="action" onClick={() => setEnrolling(true)}>تفعيل التحقق بخطوتين</Button>
+        </>
+      )}
+
+      {load.status === "ready" && isOn && (
+        <>
+          <ul className="flex flex-col divide-y divide-border-default">
+            {verified.map((f) => <FactorRow key={f.id} factor={f} factors={factors} onChanged={refresh} />)}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setEnrolling(true)}>+ إضافة هاتف احتياطي</Button>
+            <Button variant="ghost" onClick={() => setTurningOff(true)}>إيقاف التحقق بخطوتين</Button>
+          </div>
+        </>
+      )}
+
+      {enrolling && (
+        <EnrollMfaModal existingFactors={factors} onClose={() => setEnrolling(false)} onDone={() => { setEnrolling(false); refresh(); }} />
+      )}
+      {turningOff && <TurnOffMfaModal onClose={() => setTurningOff(false)} onDone={() => { setTurningOff(false); refresh(); }} />}
+    </section>
+  );
+}
+
+function FactorRow({ factor, factors, onChanged }: { factor: MfaFactorSummary; factors: MfaFactorSummary[]; onChanged: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string>();
+  const removable = canRemoveFactor(factors, factor.id);
+
+  async function remove() {
+    setBusy(true); setMsg(undefined);
+    const res = await mfaRemoveFactor(factor.id).catch(() => ({ ok: false as const, code: undefined }));
+    setBusy(false);
+    if (!res.ok) return setMsg(authErrorMessage({ code: res.code }));
+    onChanged();
+  }
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 py-3 text-body-regular-14">
+      <span>{factor.friendlyName || "هاتف بلا اسم"}</span>
+      {!confirming ? (
+        <Button variant="ghost" size="md" disabled={!removable} title={removable ? undefined : "لا يمكن إزالة آخر هاتف مسجّل"} onClick={() => setConfirming(true)}>
+          إزالة
+        </Button>
+      ) : (
+        <div className="flex items-center gap-2">
+          {msg && <span className="text-body-small-12 text-status-danger-700">{msg}</span>}
+          <Button variant="danger" size="md" disabled={busy} onClick={remove}>{busy ? "…" : "تأكيد الإزالة"}</Button>
+          <Button variant="ghost" size="md" onClick={() => setConfirming(false)}>إلغاء</Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+type EnrollStep = { step: "name" } | { step: "qr"; factorId: string; qrCode: string; secret: string } | { step: "done" };
+
+function EnrollMfaModal({ existingFactors, onClose, onDone }: { existingFactors: MfaFactorSummary[]; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [state, setState] = useState<EnrollStep>({ step: "name" });
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const lastSubmitted = useRef<string | null>(null);
+  const nameTaken = name.trim() !== "" && isFriendlyNameTaken(existingFactors, name);
+
+  async function startEnroll() {
+    if (!name.trim() || nameTaken || busy) return;
+    setBusy(true); setError(undefined);
+    const res = await mfaStartEnrollment(name.trim()).catch(() => ({ ok: false as const, code: undefined }));
+    setBusy(false);
+    if (!res.ok) return setError(authErrorMessage({ code: res.code }));
+    setState({ step: "qr", factorId: res.factorId, qrCode: res.qrCode, secret: res.secret });
+  }
+
+  async function verify(submitted: string) {
+    if (state.step !== "qr" || busy || !shouldSubmitCode(submitted, lastSubmitted.current)) return;
+    lastSubmitted.current = submitted;
+    setBusy(true); setError(undefined);
+    const res = await mfaVerifyEnrollment(state.factorId, submitted).catch(() => ({ ok: false as const, code: undefined }));
+    setBusy(false);
+    if (!res.ok) return setError(authErrorMessage({ code: res.code }));
+    setState({ step: "done" });
+  }
+
+  return (
+    <Modal title="تفعيل التحقق بخطوتين" onClose={onClose}>
+      {state.step === "name" && (
+        <div className="flex flex-col gap-4">
+          <p className="text-body-small-12 text-text-secondary">تفعيل هذا الهاتف يسجّل خروج جلساتك الأخرى فوراً.</p>
+          <Input label="اسم الهاتف" placeholder="هاتفي الأساسي" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)}
+            error={nameTaken ? "هذا الاسم مستخدم لهاتف آخر — اختر اسماً مختلفاً" : undefined} />
+          {error && <AlertBanner tone="danger" title={error} />}
+          <div className="flex gap-2">
+            <Button variant="action" size="lg" block disabled={!name.trim() || nameTaken || busy} onClick={startEnroll}>
+              {busy ? "جارٍ التحضير…" : "متابعة"}
+            </Button>
+            <Button variant="ghost" onClick={onClose}>إلغاء</Button>
+          </div>
+        </div>
+      )}
+      {state.step === "qr" && (
+        <div className="flex flex-col gap-4">
+          <p className="text-body-small-12 text-text-secondary">امسح الرمز بتطبيق المصادقة، أو أدخل المفتاح يدوياً، ثم اكتب الرمز الظاهر فيه.</p>
+          {/* Server-generated SVG, prefixed per Supabase's own docs — never logged, stored, or sent anywhere else.
+              A plain <img> is deliberate, not an oversight: next/image would route this one-time secret-bearing
+              data URI through Next's own image optimizer/cache. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`data:image/svg+xml;utf-8,${encodeURIComponent(state.qrCode)}`} alt="QR" className="mx-auto h-40 w-40" />
+          <MfaSecretField secret={state.secret} />
+          {error && <AlertBanner tone="danger" title={error} />}
+          <CodeInput label="الرمز" value={code} disabled={busy} onChange={(v) => { setCode(v); setError(undefined); }} onComplete={(v) => void verify(v)} />
+          <Button variant="action" size="lg" block disabled={code.length < 6 || busy} onClick={() => void verify(code)}>
+            {busy ? "جارٍ التحقق…" : "تحقق وتفعيل"}
+          </Button>
+        </div>
+      )}
+      {state.step === "done" && (
+        <div className="flex flex-col gap-4">
+          <AlertBanner tone="success" title="تم التفعيل">سُجّل خروج جلساتك الأخرى.</AlertBanner>
+          <Button variant="action" onClick={onDone}>تم</Button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function MfaSecretField({ secret }: { secret: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div>
+      <p className="text-label-11 text-text-secondary">المفتاح (إن تعذّر مسح الرمز)</p>
+      <div className="flex items-center gap-2">
+        <p dir="ltr" className="flex-1 break-all rounded-md bg-surface-muted p-2 font-mono text-body-small-12">{secret}</p>
+        <Button variant="secondary" size="md" onClick={() => { navigator.clipboard?.writeText(secret); setCopied(true); }}>
+          {copied ? "تم ✓" : "نسخ"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function TurnOffMfaModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function confirmTurnOff() {
+    setBusy(true); setError(undefined);
+    const res = await mfaTurnOff().catch(() => ({ ok: false as const, code: undefined }));
+    setBusy(false);
+    if (!res.ok) return setError(authErrorMessage({ code: res.code }));
+    onDone();
+  }
+
+  return (
+    <Modal title="إيقاف التحقق بخطوتين" onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <AlertBanner tone="warning" title="سيصبح حسابك محمياً بكلمة المرور فقط">يمكنك إعادة تفعيله لاحقاً في أي وقت.</AlertBanner>
+        {error && <AlertBanner tone="danger" title={error} />}
+        <div className="flex gap-2">
+          <Button variant="danger" size="lg" block disabled={busy} onClick={confirmTurnOff}>{busy ? "جارٍ الإيقاف…" : "تأكيد الإيقاف"}</Button>
+          <Button variant="ghost" onClick={onClose}>إلغاء</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
 // ---------- الخزانات والمضخات (docs/briefs/06b/06e): additive only, through setup_station_equipment() ----------
 function EquipmentTab({ stationId, canManage }: { stationId: string; canManage: boolean }) {

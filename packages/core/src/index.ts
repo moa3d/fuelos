@@ -6,7 +6,16 @@ export {
 export { formatNumber, formatMoney, formatLiters, formatTime, formatDay, fillsText, fillsTextGenitive } from "./format.ts";
 export { latestResult, nextKeysetCursor } from "./async-guard.ts";
 export { saleStatusLabel, saleStatusTone } from "./sale-status.ts";
-export { authErrorMessage, AUTH_NETWORK_MESSAGE, AUTH_FALLBACK_MESSAGE } from "./auth-errors.ts";
+export { authErrorMessage, AUTH_NETWORK_MESSAGE, AUTH_FALLBACK_MESSAGE, MFA_WRONG_CODE_MESSAGE } from "./auth-errors.ts";
+export {
+  needsStepUp, canUseTwoStepVerification, normalizeCodeInput, shouldSubmitCode,
+  unverifiedFactorIds, isFriendlyNameTaken, canRemoveFactor, classifyMfaAttemptError, shouldTryNextFactor,
+  type AssuranceLevel, type OfficeRoleForMfa, type MfaFactorSummary, type MfaAttemptOutcome,
+} from "./mfa.ts";
+export {
+  checkAssuranceLevel, listMfaFactors, startEnrollment, verifyEnrollmentCode, verifyStepUp, removeFactor,
+  type MfaAuthClient, type MfaAssuranceResult, type MfaFactorsResult, type MfaEnrollResult, type MfaVerifyResult,
+} from "./mfa-flow.ts";
 export {
   stationStatusView, openBadge, crowdBadge,
   CROWD_FRESH_MS, OPEN_FRESH_MS,
