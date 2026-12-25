@@ -1,7 +1,7 @@
 // The attendant's fills of a shift, read from the outbox (the outbox row is the proof of the sale).
 // The server's answer (amount) replaces the device's computation once the row is sent.
 import type { OutboxRow } from "./db";
-import { toCents } from "./money";
+import { toCents } from "./money.ts";
 
 export type PaymentMethod = "cash" | "card" | "credit" | "voucher";
 
@@ -45,4 +45,23 @@ export function nonCashCents(sales: LocalSale[]): bigint {
 export function sumBy(sales: LocalSale[], method: PaymentMethod): { cents: bigint; count: number } {
   const list = sales.filter((s) => s.method === method);
   return { cents: list.reduce((sum, s) => sum + s.amountCents, 0n), count: list.length };
+}
+
+/** «تعبئاتي» current-shift totals: a refused (failed_permanent) row is shown in the list but excluded
+ * here — nothing changed on the server for it (lib/outbox.ts's redoRefused). Pending rows ARE counted:
+ * the attendant did fill it, it just hasn't reached the server yet. */
+export function shiftFillsTotals(sales: LocalSale[]): { fills: number; litersMilli: number; amountCents: bigint } {
+  const counted = sales.filter((s) => s.status !== "failed_permanent");
+  return {
+    fills: counted.length,
+    litersMilli: counted.reduce((sum, s) => sum + s.litersMilli, 0),
+    amountCents: counted.reduce((sum, s) => sum + s.amountCents, 0n),
+  };
+}
+
+/** The current-shift tab's status label. `cancelled` never reaches a displayed row — salesOfShift
+ * already filters it out — but the parameter stays the full OutboxRow status so callers don't need
+ * a separate narrowed type just to pass LocalSale.status through. */
+export function fillStatusLabel(status: OutboxRow["status"]): string {
+  return status === "sent" ? "أُرسلت" : status === "pending" ? "تنتظر الإنترنت" : status === "failed_permanent" ? "مرفوضة" : "أُلغيت";
 }

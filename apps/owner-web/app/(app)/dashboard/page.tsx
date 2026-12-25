@@ -11,6 +11,7 @@ import {
 import { loadShiftPhotos, signPaths, type ShiftPhotos } from "@/lib/photos-data";
 import { loadRecentShifts, type RecentShift } from "@/lib/recent-shifts-data";
 import { useOffice } from "../office-context";
+import { AttendantSalesSection } from "./attendant-sales-section";
 import { DailyChart } from "./daily-chart";
 import { StationStatusCard } from "./station-status-card";
 
@@ -135,6 +136,15 @@ export default function DashboardPage() {
               </section>
             )}
           </div>
+
+          {salesOn ? (
+            <AttendantSalesSection stationId={current.stationId} from={load.data.period.from} to={load.data.period.to} money={money} />
+          ) : (
+            <section className="rounded-lg bg-surface-muted p-6">
+              <h2 className="mb-3 text-heading-h2-20">مبيعات العمال</h2>
+              <SectionLockedNote />
+            </section>
+          )}
 
           {salesOn && <RecentShiftsSection key={current.stationId} stationId={current.stationId} money={money} />}
         </>

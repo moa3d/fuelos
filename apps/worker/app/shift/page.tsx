@@ -307,10 +307,14 @@ export default function QuickFillPage() {
             )}
 
             <section className="flex flex-col gap-2 rounded-lg bg-surface-card p-4 shadow-card">
-              <p className="text-body-small-12 text-text-secondary">
-                {shiftSales.length === 0 ? "لم تُسجَّل تعبئات في هذه المناوبة بعد"
-                  : `سجّلت ${operationsText(shiftSales.length)} في هذه المناوبة`}
-              </p>
+              <button type="button" onClick={() => router.push("/shift/fills")}
+                className="flex min-h-11 items-center justify-between gap-2 rounded-md text-start text-body-small-12 text-text-secondary">
+                <span>
+                  {shiftSales.length === 0 ? "لم تُسجَّل تعبئات في هذه المناوبة بعد"
+                    : `سجّلت ${operationsText(shiftSales.length)} في هذه المناوبة`}
+                </span>
+                <ChevronLeftIcon />
+              </button>
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="secondary" onClick={() => router.push("/shift/move")}>الانتقال إلى مضخة أخرى</Button>
                 <Button variant="secondary" onClick={() => router.push("/shift/close")}>إغلاق المناوبة</Button>
@@ -497,3 +501,4 @@ function CameraIcon() { return <svg {...svg} width={18} height={18}><path d="M14
 function LockIcon() { return <svg {...svg} width={14} height={14}><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>; }
 function ClockIcon() { return <svg {...svg} width={14} height={14}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>; }
 function PumpIcon() { return <svg {...svg} width={14} height={14}><path d="M3 22h12M4 9h10M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.83a2 2 0 0 0-.59-1.42L18 5" /></svg>; }
+function ChevronLeftIcon() { return <svg {...svg} width={16} height={16}><path d="m15 18-6-6 6-6" /></svg>; }

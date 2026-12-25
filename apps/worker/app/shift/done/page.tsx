@@ -122,6 +122,12 @@ export default function ShiftDonePage() {
           {shift.diffReason && <p className="mt-2 text-body-small-12 text-brand-action-700">✓ السبب مرفق</p>}
         </section>
 
+        <button type="button" onClick={() => router.push("/shift/fills")}
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md bg-surface-card px-4 text-start text-body-small-12 text-text-secondary shadow-card">
+          <span>عرض تعبئات هذه المناوبة</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 18-6-6 6-6" /></svg>
+        </button>
+
         {shift.status === "rejected" && (
           <AlertBanner tone="danger" className="w-full text-start" title="رفض صاحب المحطة الإغلاق">
             {shift.decisionNote ? `السبب: «${shift.decisionNote}». ` : ""}سيعيد فتح المناوبة لتصحيحها، أو يتواصل معك.
