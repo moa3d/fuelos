@@ -197,6 +197,7 @@ test("safeRedirectPath: dot-segment climbing stays same-origin but must not be a
   assert.equal(safeRedirectPath("/a/../\\evil.example", "/dashboard"), "/dashboard");
   assert.equal(safeRedirectPath("/%2e%2e//evil.example", "/dashboard"), "/dashboard");
   assert.equal(safeRedirectPath("/..//evil.example?a#b", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("/.//evil.example", "/dashboard"), "/dashboard");
 });
 
 test("safeRedirectPath: query strings and hashes on an ordinary in-app path are kept", () => {
