@@ -191,6 +191,18 @@ test("safeRedirectPath: a leading tab or newline before the backslash/slash tric
   assert.equal(safeRedirectPath("/\n\\evil.example", "/dashboard"), "/dashboard");
 });
 
+test("safeRedirectPath: dot-segment climbing stays same-origin but must not be allowed to leave the normalized path starting with // or /\\ — that value alone, handed back to router.replace(), is still read as protocol-relative", () => {
+  assert.equal(safeRedirectPath("/..//evil.example", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("/a/..//evil.example", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("/a/../\\evil.example", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("/%2e%2e//evil.example", "/dashboard"), "/dashboard");
+  assert.equal(safeRedirectPath("/..//evil.example?a#b", "/dashboard"), "/dashboard");
+});
+
+test("safeRedirectPath: query strings and hashes on an ordinary in-app path are kept", () => {
+  assert.equal(safeRedirectPath("/settings?tab=mfa#x", "/dashboard"), "/settings?tab=mfa#x");
+});
+
 test("safeRedirectPath: a javascript: or data: URL is rejected", () => {
   assert.equal(safeRedirectPath("javascript:alert(1)", "/dashboard"), "/dashboard");
   assert.equal(safeRedirectPath("data:text/html,<script>alert(1)</script>", "/dashboard"), "/dashboard");

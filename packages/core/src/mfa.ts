@@ -41,18 +41,23 @@ export function shouldSubmitCode(code: string, lastSubmitted: string | null): bo
 /** Validates a `?next=` redirect target (the code screen's "where to go once verified"). A prefix check
  * alone is not enough — a browser's URL parser strips tabs/newlines and treats `\` as `/` for a special
  * scheme BEFORE resolving, so `"/\t/evil.example"` looks like an in-app path by its first character yet
- * still resolves off-site. Instead this resolves `next` exactly as the browser would (against a fixed,
+ * still resolves off-site. So this resolves `next` exactly as the browser would (against a fixed,
  * meaningless base) and compares the ORIGIN that comes out — only a same-origin result is accepted.
- * Anything else (an absolute URL, a protocol-relative host, a javascript:/data: scheme, or any of the
- * control-character tricks that produce one once parsed) falls back, so this can never become an open
- * redirect. */
+ *
+ * The origin check alone is still not enough: resolving ".." segments (plain or percent-encoded, e.g.
+ * `"/..//evil.example"`) stays same-origin (the base absorbs the climb) but can leave the normalized
+ * PATH itself starting with `//` or `/\` — a value that, handed back to router.replace() on its own,
+ * the browser reads as protocol-relative and leaves the site anyway. So the normalized output is
+ * checked the same way the input was, before it's ever returned. */
 export function safeRedirectPath(next: string | null, fallback: string): string {
   if (!next || !next.startsWith("/")) return fallback;
   const base = "http://fuelos-internal.invalid";
   try {
     const resolved = new URL(next, base);
     if (resolved.origin !== base) return fallback;
-    return resolved.pathname + resolved.search + resolved.hash;
+    const out = resolved.pathname + resolved.search + resolved.hash;
+    if (out.startsWith("//") || out.startsWith("/\\")) return fallback;
+    return out;
   } catch {
     return fallback;
   }
